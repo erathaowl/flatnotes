@@ -25,7 +25,10 @@ class EncryptedNoteStore:
     def path(self, note_id: str) -> Path:
         if not NOTE_ID.fullmatch(note_id):
             raise ValueError("Invalid encrypted note ID")
-        return self.directory / f"{note_id}.md.enc"
+        path = self.directory / f"{note_id}.md.enc"
+        if path.is_symlink() or path.resolve().parent != self.directory.resolve():
+            raise ValueError("Encrypted note path escapes its workspace")
+        return path
 
     def read(self, note_id: str) -> bytes:
         return self.path(note_id).read_bytes()
@@ -69,9 +72,6 @@ class EncryptedNoteStore:
 class EncryptedPublicationStore:
     def __init__(self, publication_store):
         self.store = publication_store
-        with self.store.connection(write=True) as db:
-            # Downgrade existing public edit links without changing their URLs.
-            db.execute("UPDATE encrypted_publications SET permission='read' WHERE permission='edit'")
 
     def get(self, note_id=None, slug=None, db=None):
         if db is None:
@@ -79,7 +79,7 @@ class EncryptedPublicationStore:
                 return self.get(note_id, slug, connection)
         if note_id:
             row = db.execute(
-                "SELECT * FROM encrypted_publications WHERE note_id=?", (note_id,)
+                "SELECT * FROM encrypted_publications WHERE note_id=? AND owner_id=?", (note_id, self.store.owner_id)
             ).fetchone()
         else:
             row = db.execute(
@@ -88,11 +88,14 @@ class EncryptedPublicationStore:
         return public_info(row) if row else None
 
     def save(self, note_id, mode, permission, requested_slug,
-             expiration="none", auto_delete_note=False, view_verifier=None):
+             expiration="none", auto_delete_note=False, view_verifier=None, catalog_id=None):
         if permission != "read":
             raise ValueError("Encrypted public links are read-only")
         with self.store.connection(write=True) as db:
             current = self.get(note_id=note_id, db=db)
+            if current and catalog_id and current["catalog_id"] != catalog_id:
+                self.delete(note_id, db)
+                current = None
             expired = is_expired(current)
             if mode == "random":
                 slug = current["slug"] if current and current["slug_mode"] == mode and not expired else secrets.token_hex(16)
@@ -105,20 +108,22 @@ class EncryptedPublicationStore:
                 raise ValueError("Expired links require a new URL; choose a different suffix")
             if not SLUG_PATTERN.fullmatch(slug):
                 raise ValueError("Invalid public URL suffix")
+            self.store.reserve_slug(db, slug, current)
             if db.execute("SELECT 1 FROM publications WHERE slug=? COLLATE NOCASE", (slug,)).fetchone():
                 raise SlugConflictError("Public URL already exists")
             try:
                 db.execute(
-                    """INSERT INTO encrypted_publications (note_id, slug, slug_mode, permission)
-                    VALUES (?, ?, ?, ?) ON CONFLICT(note_id) DO UPDATE SET
+                    """INSERT INTO encrypted_publications (note_id, slug, slug_mode, permission, owner_id, catalog_id)
+                    VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(owner_id, note_id) DO UPDATE SET
                     slug=excluded.slug, slug_mode=excluded.slug_mode, permission=excluded.permission""",
-                    (note_id, slug, mode, permission),
+                    (note_id, slug, mode, permission, self.store.owner_id, catalog_id),
                 )
             except sqlite3.IntegrityError as error:
                 raise SlugConflictError("Public URL already exists") from error
             configure(
                 db, "encrypted", note_id, expiration, auto_delete_note,
                 view_verifier, current if current and slug == current["slug"] else None,
+                owner_id=self.store.owner_id,
             )
             return self.get(note_id=note_id, db=db)
 
@@ -127,4 +132,4 @@ class EncryptedPublicationStore:
             with self.store.connection(write=True) as connection:
                 self.delete(note_id, connection)
             return
-        db.execute("DELETE FROM encrypted_publications WHERE note_id=?", (note_id,))
+        db.execute("DELETE FROM encrypted_publications WHERE note_id=? AND owner_id=?", (note_id, self.store.owner_id))

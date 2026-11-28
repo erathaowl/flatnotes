@@ -20,13 +20,12 @@
         required
       />
       <TextInput
-        v-if="globalStore.config.authType == authTypes.totp"
+        v-if="![authTypes.none, authTypes.readOnly].includes(globalStore.config.authType)"
         v-model="totp"
         id="one-time-code"
-        placeholder="2FA Code"
+        placeholder="2FA code (if enabled)"
         class="mb-1"
         autocomplete="one-time-code"
-        required
       />
       <div class="mb-4 flex">
         <input
@@ -56,10 +55,10 @@
 import { mdilLogin } from "@mdi/light-js";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import { useToast } from "primevue/usetoast";
-import { ref } from "vue";
+import { onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
-import { apiErrorHandler, getToken, getPasskeyAuthenticationOptions, verifyPasskeyAuthentication } from "../api.js";
+import { apiErrorHandler, getCurrentUser, getToken, getPasskeyAuthenticationOptions, verifyPasskeyAuthentication } from "../api.js";
 import CustomButton from "../components/CustomButton.vue";
 import Logo from "../components/Logo.vue";
 import TextInput from "../components/TextInput.vue";
@@ -81,16 +80,23 @@ const rememberMe = ref(false);
 
 const busy = ref(false);
 
-function completeLogin(token) {
+let active = true;
+onUnmounted(() => { active = false; });
+
+async function completeLogin(token) {
+  if (!active) return;
   storeToken(token, rememberMe.value);
-  router.push(props.redirect || { name: "home" });
+  globalStore.currentUser = await getCurrentUser();
+  const redirect = props.redirect?.startsWith("/") && !props.redirect.startsWith("//")
+    ? props.redirect : { name: "home" };
+  await router.push(globalStore.currentUser.setupRequired ? { name: "account" } : redirect);
 }
 
 async function logIn() {
   if (busy.value) return;
   busy.value = true;
   try {
-    completeLogin(await getToken(username.value, password.value, totp.value));
+    await completeLogin(await getToken(username.value, password.value, totp.value));
   } catch (error) {
     username.value = "";
     password.value = "";
@@ -113,7 +119,7 @@ async function logInWithPasskey() {
   try {
     const { challengeId, options } = await getPasskeyAuthenticationOptions();
     const credential = await startAuthentication({ optionsJSON: options });
-    completeLogin(await verifyPasskeyAuthentication(challengeId, credential));
+    await completeLogin(await verifyPasskeyAuthentication(challengeId, credential));
   } catch (error) {
     if (error.name !== "NotAllowedError" && error.name !== "AbortError" &&
         error.code !== "ERROR_CEREMONY_ABORTED") {

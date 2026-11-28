@@ -23,6 +23,7 @@ trap 'kill "$server_pid" 2>/dev/null || true; rm -rf "$FLATNOTES_PATH"' EXIT
 for attempt in $(seq 1 40); do
     if curl --fail --silent "$FLATNOTES_TEST_URL/health" > /dev/null; then
         node scripts/test-browser.mjs
+        node scripts/test-multiuser-browser.mjs
         exit 0
     fi
     sleep 1

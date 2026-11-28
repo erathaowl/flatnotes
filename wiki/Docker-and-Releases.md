@@ -1,16 +1,20 @@
 # Docker and Releases
 
+Examples on this page target 7.0.0. Before upgrading an existing authenticated
+installation, read the [migration and rollback procedure](Operations-and-Backup.md).
+The first start changes the data layout and account schema.
+
 ## Python wheel
 
-Download the `flatnotes-6.6.0-py3-none-any.whl` asset from the
-[GitHub Release](https://github.com/erathaowl/flatnotes/releases/tag/v6.6.0).
+Download the `flatnotes-7.0.0-py3-none-any.whl` asset from
+[GitHub Releases](https://github.com/erathaowl/flatnotes/releases) when published.
 It includes the FastAPI backend and compiled Vue frontend. Installation requires
 Python 3.13, but neither Node.js nor Docker:
 
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
-pip install flatnotes-6.6.0-py3-none-any.whl
+pip install flatnotes-7.0.0-py3-none-any.whl
 export FLATNOTES_PATH="/var/lib/flatnotes"
 export FLATNOTES_AUTH_TYPE="password"
 export FLATNOTES_USERNAME="admin"
@@ -24,6 +28,11 @@ persisted externally under `FLATNOTES_PATH`. The CLI supports
 `--forwarded-allow-ips` for trusted reverse proxies. A smoke test in GitHub
 Actions verifies the wheel installation and frontend files.
 
+`FLATNOTES_USERNAME` and `FLATNOTES_PASSWORD` create the first administrator.
+After initialization, use **Manage users** and **Account security** to manage
+accounts. Changing bootstrap credentials in the environment does not reset a
+user. Preserve `FLATNOTES_SECRET_KEY`; stored TOTP secrets depend on it.
+
 ## Optional browser encryption
 
 Add these variables to the Docker Compose service:
@@ -36,7 +45,8 @@ environment:
   FLATNOTES_ENCRYPTION_PASSWORD_MIN_CLASSES: "0"
 ```
 
-Encrypted notes use `/data/{id}.md.enc` and are not indexed by Whoosh.
+Authenticated workspaces store encrypted notes in
+`/data/users/<user-id>/{id}.md.enc`, outside the Whoosh index.
 Passwords never reach the encrypted-note APIs. The build includes a bundled
 Argon2id WebAssembly module for in-browser key derivation.
 
@@ -110,7 +120,7 @@ pushes upload disposable images only after the checks succeed.
 ```yaml
 services:
   flatnotes:
-    image: ghcr.io/erathaowl/flatnotes:v6.6.0
+    image: ghcr.io/erathaowl/flatnotes:v7.0.0
     container_name: flatnotes
     ports:
       - "8080:8080"
@@ -132,8 +142,8 @@ services:
 
 Configure the two required secrets in a local `.env` file, then run `docker compose up -d`. Open `http://localhost:8080`.
 
-The volume contains Markdown notes, encrypted `.md.enc` notes,
-ordinary attachments, the search index and SQLite publication metadata.
+The volume contains user workspaces with Markdown, encrypted `.md.enc` notes,
+attachments and private indexes, plus account, publication and passkey databases.
 Keep it mounted across upgrades. Add your password and JWT secret to
 a local `.env` file (avoid committing it). Use HTTPS when opening
 protected notes from phones or other remote devices.
@@ -150,7 +160,7 @@ docker run -d --name flatnotes \
   -e FLATNOTES_SECRET_KEY="$FLATNOTES_SECRET_KEY" \
   -v "$(pwd)/data:/data" \
   --restart unless-stopped \
-  ghcr.io/erathaowl/flatnotes:v6.6.0
+  ghcr.io/erathaowl/flatnotes:v7.0.0
 ```
 
 ## CI/CD
@@ -190,19 +200,25 @@ are published after the release workflow's tests succeed.
 
 ## Updating
 
+Stop the existing service and back up the full volume and deployment secrets
+before the first 7.0.0 start. The automatic migration backup and resumable journal
+supplement that backup. Rollback requires both the earlier volume and image;
+switching only the image cannot reverse migration.
+
 ```bash
 docker compose pull
 docker compose up -d
 ```
 
 Public note sharing is enabled by default and can be suspended by
-setting `FLATNOTES_SHARING_ENABLED=false`. Encryption is disabled by
+setting `FLATNOTES_SHARING_ENABLED=false`; authenticated internal sharing remains
+available. Encryption is disabled by
 default and can be enabled with `FLATNOTES_ENCRYPTION_ENABLED=true`.
 Publication state persists in `/data/.flatnotes-publications.db`,
 including across feature-flag changes.
 
-A consistent backup must include `*.md`, `*.md.enc`,
-`attachments/` and the SQLite publication database. Use
+A consistent backup must include all user files and SQLite databases, with
+`FLATNOTES_SECRET_KEY` preserved separately. Use
 [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup)
 for a safe upgrade and restore checklist.
 

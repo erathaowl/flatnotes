@@ -15,6 +15,10 @@ This guide describes the everyday workflows available in
 | `/e/new` | Create a protected note | Created on first successful save |
 | `/e/{id}` | Unlock, view or edit a protected note | `{id}.md.enc` |
 | `/p/{slug}` | Public link, for Markdown or encrypted notes | Depends on source note |
+| `/shared` | Notes shared with this account | Internal grants and original owner files |
+| `/shared/{id}` | Open an internal share | Stable catalog ID |
+| `/account` | Password and TOTP setup | Account database |
+| `/admin/users` | Administrator account management | Account database |
 
 Direct URL navigation and refresh are supported, including `/encrypted`.
 Private routes require normal application authentication in
@@ -22,9 +26,14 @@ Private routes require normal application authentication in
 
 ## Shared note header and controls
 
-Both note types use the same responsive title field and **Edit** toggle. The **Share** button opens one modal containing public access, URL, expiration and optional auto-delete settings. Its icon and label are bright for an active publication and muted for a private or expired link. **Delete** is red. A protected note also exposes **Lock**, which confirms before discarding unsaved edits.
+Both note types use the same responsive title field and **Edit** toggle.
+The owner's **Share** button opens **People** for internal recipients and
+**Public link** for public access, URL, expiration and optional auto-delete.
+Its icon and label indicate public publication state. **Delete** is red.
+A protected note also exposes **Lock**, which confirms before discarding unsaved edits.
 
 For a new note, Share stages settings locally. Saving the note creates it first and then attempts to publish the configured link. A failed publication leaves the saved note intact. On a saved note, updating Share applies immediately.
+Internal recipients can be selected after the first save.
 
 **Protect** can encrypt a newly created ordinary draft or unsaved edits directly in the browser, without an intermediate plaintext upload. Its existing source publication is revoked when converting a saved Markdown note.
 
@@ -35,7 +44,8 @@ See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-No
 
 1. Select **New Note**, enter a title in the *Title* field and write Markdown
    or use the WYSIWYG editor.
-2. Save the note. It is stored as a `.md` file in `FLATNOTES_PATH`.
+2. Save the note. In authenticated mode it is stored as a `.md` file in
+   `FLATNOTES_PATH/users/<user-id>/`.
 3. Open it later from search, recent notes or a direct `/n/{title}` link.
 4. Use **Edit** to change the title or body. Save or leave edit mode.
 5. Use **Share** to publish selectively, **Protect** to encrypt the
@@ -59,6 +69,26 @@ Draft recovery exists for the ordinary editor. These local browser drafts
 are not an encrypted-note backup. Protected-note editing intentionally does
 not use plaintext draft persistence. Save or export before leaving
 an unlocked edit session to avoid losing unsaved edits.
+
+Concurrent owner, internal-editor and public-editor saves check the same
+revision. HTTP 409 means another write won; preserve your unsaved text and reload
+the current note before applying your changes. Renaming through the application
+retains internal grants. Renaming files externally creates a new private note
+when discovered.
+
+## Notes shared with you
+
+Open **Menu → Shared with me** and filter the list by title or owner. A **Read**
+grant permits viewing the note and its allowed attachments. An **Edit** grant
+also permits ordinary content changes and uploads through that note. The owner
+keeps rename, delete and recipient/publication management. Protected notes are
+read-only and require their separate protection password.
+
+Own-note search, tags and quick access stay private to your workspace. The
+application supports one active account per browser profile and application
+path; account changes invalidate other tabs and clear their active views. Drafts
+are scoped by account and note. See
+[Multiuser and Internal Sharing](Multiuser-and-Internal-Sharing.md).
 
 ## Protected notes
 
@@ -109,7 +139,7 @@ See [Advanced Searching](https://github.com/erathaowl/flatnotes/wiki/Advanced-Se
 
 ## Images and attachments
 
-Ordinary notes upload attachments to `FLATNOTES_PATH/attachments/`.
+Ordinary notes upload attachments to their owner's workspace `attachments/`.
 Published ordinary notes can expose only the attachments explicitly
 allowlisted for that publication.
 

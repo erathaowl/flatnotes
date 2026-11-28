@@ -2,8 +2,10 @@ import glob
 import os
 import re
 import shutil
+import tempfile
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import List, Literal, Set, Tuple
 
 import whoosh
@@ -46,8 +48,8 @@ class FileSystemNotes:
         r"(?:(?<=^)|(?<=\s))#[a-zA-Z0-9_-]+(?=\s|$)"
     )
 
-    def __init__(self):
-        self.storage_path = get_env("FLATNOTES_PATH", mandatory=True)
+    def __init__(self, storage_path=None):
+        self.storage_path = str(storage_path or get_env("FLATNOTES_PATH", mandatory=True))
         if not os.path.exists(self.storage_path):
             raise NotADirectoryError(
                 f"'{self.storage_path}' is not a valid directory."
@@ -69,31 +71,39 @@ class FileSystemNotes:
         """Get a specific note."""
         is_valid_filename(title)
         filepath = self._path_from_title(title)
-        content = self._read_file(filepath)
+        with open(filepath, "r", encoding="utf-8") as stream:
+            content = stream.read()
+            modified = os.fstat(stream.fileno()).st_mtime
         return Note(
             title=title,
             content=content,
-            last_modified=os.path.getmtime(filepath),
+            last_modified=modified,
         )
 
     def update(self, title: str, data: NoteUpdate) -> Note:
         """Update a specific note."""
         is_valid_filename(title)
         filepath = self._path_from_title(title)
-        if data.new_title is not None:
-            new_filepath = self._path_from_title(data.new_title)
-            if filepath != new_filepath and os.path.isfile(new_filepath):
-                raise FileExistsError(
-                    f"Failed to rename. '{data.new_title}' already exists."
-                )
-            os.rename(filepath, new_filepath)
-            title = data.new_title
-            filepath = new_filepath
-        if data.new_content is not None:
-            self._write_file(filepath, data.new_content, overwrite=True)
-            content = data.new_content
-        else:
-            content = self._read_file(filepath)
+        original_path = filepath
+        try:
+            if data.new_title is not None:
+                new_filepath = self._path_from_title(data.new_title)
+                if filepath != new_filepath and os.path.isfile(new_filepath):
+                    raise FileExistsError(
+                        f"Failed to rename. '{data.new_title}' already exists."
+                    )
+                os.rename(filepath, new_filepath)
+                title = data.new_title
+                filepath = new_filepath
+            if data.new_content is not None:
+                self._write_file(filepath, data.new_content, overwrite=True)
+                content = data.new_content
+            else:
+                content = self._read_file(filepath)
+        except Exception:
+            if filepath != original_path:
+                os.rename(filepath, original_path)
+            raise
         return Note(
             title=title,
             content=content,
@@ -163,7 +173,13 @@ class FileSystemNotes:
         return os.path.join(self.storage_path, ".flatnotes")
 
     def _path_from_title(self, title: str) -> str:
-        return os.path.join(self.storage_path, title + MARKDOWN_EXT)
+        is_valid_filename(title)
+        if not title or "\x00" in title:
+            raise ValueError("Invalid note title")
+        path = Path(self.storage_path) / (title + MARKDOWN_EXT)
+        if path.is_symlink():
+            raise ValueError("Symbolic links cannot be used as notes")
+        return str(path)
 
     def _get_by_filename(self, filename: str) -> Note:
         """Get a note by its filename."""
@@ -228,6 +244,7 @@ class FileSystemNotes:
             for filepath in glob.glob(
                 os.path.join(self.storage_path, "*" + MARKDOWN_EXT)
             )
+            if os.path.isfile(filepath) and not os.path.islink(filepath)
         ]
 
     def _sync_index(self, optimize: bool = False, clean: bool = False) -> None:
@@ -242,7 +259,7 @@ class FileSystemNotes:
                 idx_filename = idx_note["filename"]
                 idx_filepath = os.path.join(self.storage_path, idx_filename)
                 # Delete missing
-                if not os.path.exists(idx_filepath):
+                if not os.path.exists(idx_filepath) or os.path.islink(idx_filepath):
                     writer.delete_by_term("filename", idx_filename)
                     logger.info(f"'{idx_filename}' removed from index")
                 # Update modified
@@ -382,12 +399,28 @@ class FileSystemNotes:
     @staticmethod
     def _read_file(filepath: str):
         logger.debug(f"Reading from '{filepath}'")
-        with open(filepath, "r") as f:
+        if os.path.islink(filepath):
+            raise ValueError("Symbolic links cannot be used as notes")
+        with open(filepath, "r", encoding="utf-8") as f:
             content = f.read()
         return content
 
     @staticmethod
     def _write_file(filepath: str, content: str, overwrite: bool = False):
         logger.debug(f"Writing to '{filepath}'")
-        with open(filepath, "w" if overwrite else "x") as f:
-            f.write(content)
+        if os.path.islink(filepath):
+            raise ValueError("Symbolic links cannot be used as notes")
+        if not overwrite:
+            with open(filepath, "x", encoding="utf-8") as output:
+                output.write(content or "")
+            return
+        descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(filepath), prefix=".note-", suffix=".tmp")
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+                output.write(content or "")
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, filepath)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)

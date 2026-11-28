@@ -4,7 +4,7 @@
 
 # flatnotes
 
-Applicazione self-hosted per prendere appunti in Markdown, con ricerca, tag, personalizzazione grafica e pubblicazione selettiva delle note. Le note ordinarie rimangono file `.md`; quelle protette vengono salvate in file `.md.enc` cifrati e decifrati soltanto nel browser. Whoosh indicizza le note ordinarie e SQLite conserva i metadati di pubblicazione.
+Applicazione self-hosted per prendere appunti in Markdown, con ricerca, tag, personalizzazione grafica e pubblicazione selettiva delle note. Le note ordinarie rimangono file `.md`; quelle protette vengono salvate in file `.md.enc` cifrati e decifrati soltanto nel browser. Whoosh indicizza le note di ciascun account; SQLite conserva utenti, identità delle note, permessi interni e metadati dei link pubblici.
 
 [English README](README.md) · [Documentazione / Wiki](wiki/Home.md) · [Immagini Docker](https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes) · [Release](https://github.com/erathaowl/flatnotes/releases)
 
@@ -13,6 +13,8 @@ Applicazione self-hosted per prendere appunti in Markdown, con ricerca, tag, per
 - Interfaccia web responsive, editor Markdown/WYSIWYG, temi chiaro/scuro e ricerca full-text.
 - Tag, collegamenti tra note (`[[Titolo Nota]]`), immagini e sezione di accesso rapido configurabile.
 - Autenticazione `none`, `read_only`, `password` oppure `totp`.
+- Account creati dagli amministratori, spazi privati e autenticazione a più fattori per utente.
+- Condivisione interna con più destinatari: lettura o modifica per Markdown, lettura per le note cifrate.
 - Pubblicazione di singole note tramite link casuale, derivato dal titolo o personalizzato, in sola lettura oppure con modifica anonima.
 - Note cifrate con Argon2id e AES-256-GCM, password richiesta solo nel browser e allegati protetti.
 - Lunghezza e complessità delle nuove password configurabili, cancellazione delle note cifrate anche senza conoscere la password.
@@ -26,6 +28,7 @@ Applicazione self-hosted per prendere appunti in Markdown, con ricerca, tag, per
 | --- | --- |
 | Installazione Docker o wheel | [Docker and Releases](wiki/Docker-and-Releases.md) |
 | Tutte le variabili d'ambiente | [Environment Variables](wiki/Environment-Variables.md) |
+| Utenti e condivisione interna | [Multiuser and Internal Sharing](wiki/Multiuser-and-Internal-Sharing.md) |
 | Creazione e modifica delle note | [Notes and Editor](wiki/Notes-and-Editor.md) |
 | Cifratura e gestione password | [Encrypted Notes](wiki/Encrypted-Notes.md), [Security and Cryptography](wiki/Security-and-Cryptography.md) |
 | Condivisione | [Publishing Notes](wiki/Publishing-Notes.md) |
@@ -34,17 +37,17 @@ Applicazione self-hosted per prendere appunti in Markdown, con ricerca, tag, per
 
 ## Installazione tramite wheel Python
 
-Le release includono anche il file `flatnotes-6.6.0-py3-none-any.whl`,
+Le release includono anche il file `flatnotes-7.0.0-py3-none-any.whl`,
 contenente **backend FastAPI, frontend Vue già compilato e comando `flatnotes`**.
 Sul server è sufficiente **Python 3.13**, senza bisogno di Node.js o Docker.
 
-Scarica il wheel dalla [release](https://github.com/erathaowl/flatnotes/releases/tag/v6.6.0),
+Gli esempi si riferiscono alla **7.0.0**. Scarica il wheel corrispondente dalle [release](https://github.com/erathaowl/flatnotes/releases) quando disponibile,
 poi esegui:
 
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
-pip install flatnotes-6.6.0-py3-none-any.whl
+pip install flatnotes-7.0.0-py3-none-any.whl
 
 mkdir -p ./data
 export FLATNOTES_PATH="$(pwd)/data"
@@ -72,7 +75,7 @@ Crea un file `compose.yaml`:
 ```yaml
 services:
   flatnotes:
-    image: ghcr.io/erathaowl/flatnotes:v6.6.0
+    image: ghcr.io/erathaowl/flatnotes:v7.0.0
     container_name: flatnotes
     ports:
       - "8080:8080"
@@ -98,9 +101,42 @@ Prepara un file `.env` contenente `FLATNOTES_PASSWORD` e `FLATNOTES_SECRET_KEY`,
 docker compose up -d
 ```
 
-Apri `http://localhost:8080`. Tutte le note e i metadati di pubblicazione sono persistenti nella cartella `./data`. L'esempio utilizza la versione stabile `:v6.6.0`; `:latest` indica l'ultima release pubblicata, mentre `:master` è destinato ai test dei commit più recenti del branch principale.
+Apri `http://localhost:8080`. Tutte le note e i metadati di pubblicazione sono persistenti nella cartella `./data`. L'esempio indica il tag previsto `:v7.0.0`; `:latest` indica l'ultima release pubblicata, mentre `:master` è destinato ai test dei commit più recenti del branch principale.
 
 Maggiori informazioni: [Docker e release](wiki/Docker-and-Releases.md) e [variabili d'ambiente](wiki/Environment-Variables.md).
+
+## Utenti e condivisione interna
+
+Il primo avvio autenticato crea l'amministratore usando username e password
+configurati. Da **Menu → Manage users** l'amministratore aggiunge gli account e
+consegna privatamente una password temporanea, valida per 24 ore. Il destinatario
+completa la configurazione in **Account security** e sceglie una password di
+almeno 12 caratteri. Gli utenti non possono registrarsi autonomamente.
+Dopo l'inizializzazione, cambiare le credenziali nelle variabili d'ambiente non
+modifica gli account salvati nel database.
+
+Salva una nota, apri **Share** e seleziona gli utenti nella sezione **People**.
+Puoi assegnare lettura o modifica a ogni destinatario. Le note ricevute compaiono
+in **Shared with me**; i destinatari possono leggere soltanto gli allegati
+associati a quella nota. Rinomina, eliminazione e gestione dei destinatari
+restano riservate al proprietario. Un conflitto di revisione blocca il salvataggio
+per conservare le modifiche ancora presenti nell'editor.
+
+Le note cifrate vengono condivise in lettura e richiedono la password della nota,
+che il proprietario comunica separatamente. La condivisione interna funziona
+anche quando i link pubblici sono disabilitati. La disabilitazione di un account
+sospende sessioni e condivisioni possedute o ricevute, conservando i dati.
+L'amministratore gestisce gli account e il loro recupero, senza acquisire un
+permesso automatico di lettura delle note altrui.
+
+Prima dell'aggiornamento alla **7.0.0**, arresta il servizio e conserva una copia
+dell'intero volume e della chiave del server. L'avvio trasferisce i dati esistenti
+nello spazio dell'amministratore e crea `.flatnotes-backups/before-multiuser`.
+Il file `.flatnotes-migration.json` consente di riprendere la migrazione interrotta.
+Per tornare alla versione precedente servono il vecchio volume e la relativa
+versione dell'applicazione. Un volume migrato rifiuta le modalità anonime.
+
+Guida: [Multiuser and Internal Sharing](wiki/Multiuser-and-Internal-Sharing.md).
 
 ## Note protette con cifratura nel browser
 
@@ -123,7 +159,7 @@ I controlli vengono eseguiti soltanto nel browser quando si crea o si
 protegge una nota. Le password delle note già cifrate rimangono valide
 indipendentemente dalle modifiche alla politica. Dalla pagina **Protected
 Notes** si può eliminare una nota anche senza conoscere la sua password,
-confermando la cancellazione e usando il normale accesso all'applicazione.
+confermando la cancellazione dall'account del proprietario.
 
 ### Uso delle note protette
 
@@ -133,9 +169,9 @@ confermando la cancellazione e usando il normale accesso all'applicazione.
 4. Per riaprire la nota usa `/e/{id}` e inserisci la password nel browser.
 5. Usa **Lock** al termine. Con **Share** puoi pubblicare un collegamento cifrato `/p/{slug}`.
 
-Puoi premere **Protect** direttamente durante la modifica di una nota normale, anche quando è una nuova bozza ancora da salvare. Il browser cifra il titolo e il contenuto presenti nell'editor senza inviare prima una copia in chiaro al server. Per le note già esistenti, la conversione sostituisce il file Markdown attivo e revoca le condivisioni precedenti. Per le nuove bozze viene creato direttamente il file cifrato. Gli allegati esterni devono prima essere rimossi o incorporati.
+Puoi premere **Protect** direttamente durante la modifica di una nota normale, anche quando è una nuova bozza ancora da salvare. Il browser cifra il titolo e il contenuto presenti nell'editor senza inviare prima una copia in chiaro al server. Per le note già esistenti, la conversione sostituisce il file Markdown attivo e revoca il link pubblico precedente. I destinatari interni restano associati alla nota con permesso di lettura e devono conoscere la nuova password di protezione. Per le nuove bozze viene creato direttamente il file cifrato. Gli allegati esterni devono prima essere rimossi o incorporati.
 
-La lista **Protected Notes** mostra identificativi casuali. Il pulsante rosso Delete consente di eliminare una nota anche senza conoscerne la password, purché l'utente possa modificare i dati dell'applicazione. Il recupero della password, il suo cambio e la conversione automatica della nota cifrata in Markdown non sono attualmente previsti.
+La lista **Protected Notes** mostra identificativi casuali. Il pulsante rosso Delete consente al proprietario di eliminare una nota anche senza conoscerne la password. Il recupero della password, il suo cambio e la conversione automatica della nota cifrata in Markdown non sono attualmente previsti.
 
 La struttura degli indirizzi è:
 
@@ -143,7 +179,7 @@ La struttura degli indirizzi è:
 - `/p/{slug}`: nota pubblicata, eventualmente cifrata.
 - `/e/{id}`: nota cifrata identificata da un codice casuale.
 
-I file cifrati sono salvati come `/data/{id}.md.enc`. Titoli e tag
+Nelle installazioni autenticate, i file cifrati sono salvati come `/data/users/<user-id>/{id}.md.enc`. Titoli e tag
 rimangono dentro il contenuto cifrato; il server non li indicizza.
 La password viene chiesta in una finestra nel browser e **non compare
 mai nell'URL**. Se perdi la password, non è possibile recuperare il contenuto.
@@ -157,7 +193,7 @@ browser. La rimozione automatica della protezione non è prevista perché
 richiederebbe la trasmissione del testo in chiaro al server.
 
 Con `FLATNOTES_SHARING_ENABLED=false` disabiliti condivisioni e API
-pubbliche senza cancellare i metadati di pubblicazione. La condivisione
+pubbliche senza cancellare i metadati di pubblicazione. La condivisione interna tra account rimane disponibile. La pubblicazione
 è abilitata per impostazione predefinita, mentre la cifratura è disabilitata.
 Le note già cifrate restano leggibili anche se la cifratura è disabilitata.
 
@@ -224,25 +260,35 @@ Guida: [Custom Branding](wiki/Custom-Branding.md).
 
 ## Abilitazione TOTP
 
-Imposta `FLATNOTES_AUTH_TYPE=totp` e aggiungi `FLATNOTES_TOTP_KEY` con un segreto casuale e persistente. Riavvia il container e consulta:
+Con `FLATNOTES_AUTH_TYPE=totp` ogni account deve completare la configurazione
+dell'app Authenticator da **Menu → Account security**. La pagina autenticata
+mostra il segreto e il collegamento per aprire l'app, poi richiede un codice di
+conferma. I log di avvio non mostrano QR code o segreti. Durante l'aggiornamento
+viene preservata la configurazione esistente di `FLATNOTES_TOTP_KEY`.
 
-```bash
-docker compose logs flatnotes
-```
-
-All'avvio compare un QR code con cui configurare l'app Authenticator; viene mostrato anche il segreto per l'inserimento manuale. Per accedere dovrai fornire username, password e il codice corrente di sei cifre. I log contengono informazioni sensibili.
-
-La durata standard della sessione JWT è di 30 giorni, modificabile con `FLATNOTES_SESSION_EXPIRY_DAYS`. Leggi la guida [Environment Variables](wiki/Environment-Variables.md#totp-setup).
+La sessione dura normalmente 30 giorni, configurabili tramite
+`FLATNOTES_SESSION_EXPIRY_DAYS`. Il cambio della password o del ruolo e la
+disabilitazione dell'account invalidano le sessioni precedenti. Il comando locale
+`flatnotes --recover-admin admin` recupera un amministratore esistente generando
+una password temporanea e revocando i precedenti fattori di autenticazione.
 
 ## Persistenza e backup
 
-- `/data/*.md`: note ordinarie in Markdown.
-- `/data/*.md.enc`: note cifrate, da conservare insieme alle relative password.
-- `/data/attachments/`: allegati.
-- `/data/.flatnotes/`: indice Whoosh ricreabile.
-- `/data/.flatnotes-publications.db`: database SQLite dei link pubblici e relativi permessi.
+Nelle installazioni autenticate:
 
-Salva note ordinarie, file cifrati, allegati e database nei backup. A container avviato utilizza una procedura compatibile con SQLite, oppure arresta il servizio prima della copia. L'indice Whoosh può essere ricreato; il database delle pubblicazioni va conservato.
+- `/data/users/<user-id>/*.md`: note ordinarie.
+- `/data/users/<user-id>/*.md.enc`: note cifrate.
+- `/data/users/<user-id>/attachments/`: allegati del proprietario.
+- `/data/users/<user-id>/.flatnotes/`: indice Whoosh ricreabile.
+- `/data/.flatnotes-users.db`: account, segreti TOTP cifrati, catalogo e permessi interni.
+- `/data/.flatnotes-publications.db`: link pubblici e identificativi riservati.
+- `/data/.flatnotes-passkeys.db`: credenziali pubbliche delle passkey, quando abilitate.
+
+Arresta il servizio per copiare in modo coerente l'intero volume. Conserva
+separatamente `FLATNOTES_SECRET_KEY`: serve a firmare le sessioni e a derivare
+la chiave che protegge i segreti TOTP nel database. Conserva anche le password
+delle note cifrate. Le installazioni anonime mantengono lo spazio dati originale.
+Consulta [Operations and Backup](wiki/Operations-and-Backup.md).
 
 ## CI/CD e release
 

@@ -3,7 +3,8 @@
     <RouterLink :to="{ name: 'home' }" v-if="!hideLogo">
       <Logo responsive></Logo>
     </RouterLink>
-    <div class="flex grow items-start justify-end">
+    <div class="flex grow flex-wrap items-start justify-end">
+      <span v-if="globalStore.currentUser" class="mr-2 py-1 text-sm text-theme-text-muted">{{ globalStore.currentUser.username }}</span>
       <!-- New Note -->
       <RouterLink v-if="showNewButton" :to="{ name: 'new' }">
         <CustomButton :iconPath="mdilPlusCircle" label="New Note" />
@@ -41,7 +42,7 @@ import PrimeMenu from "../components/PrimeMenu.vue";
 import { authTypes, params, searchSortOptions } from "../constants.js";
 import { useGlobalStore } from "../globalStore.js";
 import { toggleTheme } from "../helpers.js";
-import { clearStoredToken } from "../tokenStorage.js";
+import { clearAccountDrafts, clearStoredToken } from "../tokenStorage.js";
 
 const globalStore = useGlobalStore();
 const menu = ref();
@@ -54,6 +55,24 @@ defineProps({
 const emit = defineEmits(["toggleSearchModal"]);
 
 const menuItems = [
+  {
+    label: "Shared with me",
+    icon: mdilNoteMultiple,
+    command: () => router.push({ name: "sharedNotes" }),
+    visible: () => Boolean(globalStore.currentUser && !globalStore.currentUser.setupRequired),
+  },
+  {
+    label: "Account security",
+    icon: mdilMonitor,
+    command: () => router.push({ name: "account" }),
+    visible: showLogOutButton,
+  },
+  {
+    label: "Manage users",
+    icon: mdilMonitor,
+    command: () => router.push({ name: "users" }),
+    visible: () => globalStore.currentUser?.role === "admin" && !globalStore.currentUser.setupRequired,
+  },
   {
     label: "Search",
     icon: mdilMagnify,
@@ -101,12 +120,13 @@ const menuItems = [
 ];
 
 const showNewButton = computed(() => {
-  return globalStore.config.authType !== authTypes.readOnly;
+  return globalStore.config.authType !== authTypes.readOnly && !globalStore.currentUser?.setupRequired;
 });
 
 function logOut() {
+  clearAccountDrafts(globalStore.currentUser?.id);
   clearStoredToken();
-  localStorage.clear();
+  globalStore.resetAccount();
   router.push({ name: "login" });
 }
 

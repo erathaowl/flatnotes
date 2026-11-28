@@ -1,7 +1,7 @@
 # Passkey Authentication
 
-Passkeys are an optional WebAuthn login method for the existing single-user
-flatnotes account. They work with discoverable credentials, including platform
+Passkeys are an optional WebAuthn login method for each flatnotes account.
+They work with discoverable credentials, including platform
 authenticators, compatible hardware security keys and synchronized passkey
 managers. Account authentication remains independent of protected-note encryption.
 
@@ -17,9 +17,11 @@ FLATNOTES_PASSKEY_RP_ID: "notes.example.com"
 FLATNOTES_PASSKEY_ORIGIN: "https://notes.example.com"
 ```
 
-Keep your existing username, password and JWT secret. The `totp` mode also
-supports passkeys; signing in uses either password plus TOTP or a verified
-passkey. The feature is off by default and cannot be enabled in `none` or
+Preserve `FLATNOTES_SECRET_KEY` and the account database. The `totp` mode also
+supports passkeys; a fully enrolled account can sign in using either password
+plus TOTP or a verified passkey. Initial password changes and required TOTP
+enrollment must be completed before registering passkeys. The feature is off
+by default and cannot be enabled in `none` or
 `read_only` mode.
 
 Use the exact browser-visible HTTPS origin (scheme, hostname and non-default
@@ -32,7 +34,7 @@ When deploying below a path prefix, omit the path from the origin.
 
 1. Sign in with your existing account credentials.
 2. Open **Menu → Passkeys → Add passkey**.
-3. Enter a recognizable name and confirm your account password. In TOTP mode,
+3. Enter a recognizable name and confirm your account password. If TOTP is enrolled,
    enter a fresh one-time code (a recently consumed code cannot be reused).
 4. Confirm the browser/authenticator prompt.
 5. On future visits, select **Sign in with a passkey** on the login screen.
@@ -50,11 +52,18 @@ the credential from the authenticator separately if desired.
 
 If a device is lost, use another registered passkey or your existing password
 (and TOTP, if enabled) to sign in, then remove the lost credential. Passkeys
-do not replace your recovery credentials. Changing the JWT secret invalidates
-existing sessions. Changing the configured username or RP ID makes the old
-credentials unusable under the new configuration; enroll again. Changing
+do not replace account recovery. An administrator can reset the password while
+retaining factors, or recover the account to revoke sessions, passkeys and TOTP.
+An operator with trusted server access can use `flatnotes --recover-admin USERNAME`
+for an existing administrator. Disabling an account prevents passkey login and
+invalidates its existing sessions.
+
+Changing bootstrap username/password environment variables after initialization
+does not update an account. Changing the RP ID requires enrollment for the new
+RP. Changing
 the origin with the same RP ID may preserve compatible passkeys, but
-outstanding challenges are invalidated.
+outstanding challenges are invalidated. Preserve the signing secret: it also
+protects encrypted TOTP seeds, so rotation requires a separate recovery plan.
 
 ## Persistence and security
 
@@ -62,18 +71,21 @@ The separate `.flatnotes-passkeys.db` SQLite database lives under
 `FLATNOTES_PATH` and contains credential public keys, account identifiers,
 metadata, expiring challenges and rate-limit counters. Private keys remain
 with the authenticator. Protect the database against unauthorized modification
-and use SQLite-consistent backups; restoring an older backup may restore
+and back it up together with `.flatnotes-users.db` and the deployment secret.
+Use SQLite-consistent backups; restoring an older backup may restore
 revoked credentials or outdated counters. Disabling the feature preserves
 the database. Do not copy a live WAL database without its committed changes.
 
 Registration and deletion require fresh account credentials in addition
 to a valid JWT. Challenges expire in two minutes and are single-use.
-The library verifies origin, RP ID, user verification and signatures.
+The library verifies origin, RP ID, user verification and signatures. Credentials
+are bound to an immutable account ID, and legacy credential handles are preserved
+during the 7.0.0 account migration.
 Passkey endpoints use fixed per-client and global request limits. Deploy
 behind a trusted HTTPS reverse proxy with rate limiting for the existing
 password login endpoint; configure trusted proxy forwarding correctly.
 
-Passkey login issues the existing JWT, with the configured session lifetime.
+Passkey login issues an account-bound JWT, with the configured session lifetime.
 It does not unlock encrypted notes or change their passwords. WebAuthn
 protects the login ceremony against phishing; existing session theft,
 compromised application servers and the password fallback remain risks.
@@ -91,3 +103,5 @@ compromised application servers and the password fallback remain risks.
 
 See [Environment Variables](Environment-Variables.md),
 [API Reference](API-Reference.md) and [Operations and Backup](Operations-and-Backup.md).
+Account setup and recovery are described in
+[Multiuser and Internal Sharing](Multiuser-and-Internal-Sharing.md).

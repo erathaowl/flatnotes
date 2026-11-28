@@ -1,5 +1,7 @@
 class Note {
   constructor(note) {
+    this.id = note?.id;
+    this.revision = note?.revision;
     this.title = note?.title;
     this.lastModified = note?.lastModified;
     this.content = note?.content;

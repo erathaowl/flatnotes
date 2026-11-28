@@ -30,6 +30,8 @@ class PublicApiTests(unittest.TestCase):
         from flatnotes import main
 
         cls.client = TestClient(main.app)
+        cls.workspace_path = Path(main.note_storage.storage_path)
+        cls.owner_id = main.auth.bootstrap_user_id
         token = cls.client.post(
             "/api/token",
             json={"username": "test-user", "password": "test-password"},
@@ -136,7 +138,7 @@ class PublicApiTests(unittest.TestCase):
             )
             self.assertEqual(created.status_code, 200, created.text)
             self.assertNotIn("password", created.text.lower())
-            self.assertTrue(Path("data/" + note_id + ".md.enc").is_file())
+            self.assertTrue((self.workspace_path / (note_id + ".md.enc")).is_file())
             self.assertEqual(
                 self.client.get("/api/encrypted-notes/" + note_id).status_code,
                 401,
@@ -213,7 +215,7 @@ class PublicApiTests(unittest.TestCase):
                 headers={**self.headers, "X-Source-Modified": "0"},
             )
             self.assertEqual(stale.status_code, 409)
-            self.assertTrue(Path("data/" + title + ".md").exists())
+            self.assertTrue((self.workspace_path / (title + ".md")).exists())
 
             protected = self.client.post(
                 "/api/encrypted-notes/protect/" + title + "/" + note_id,
@@ -225,10 +227,10 @@ class PublicApiTests(unittest.TestCase):
             )
             self.assertEqual(protected.status_code, 200, protected.text)
 
-        encrypted_path = Path("data/" + note_id + ".md.enc")
+        encrypted_path = (self.workspace_path / (note_id + ".md.enc"))
         self.assertEqual(encrypted_path.read_bytes(), b"encrypted-document")
         self.assertNotIn(secret.encode(), encrypted_path.read_bytes())
-        self.assertFalse(Path("data/" + title + ".md").exists())
+        self.assertFalse((self.workspace_path / (title + ".md")).exists())
         self.assertEqual(
             self.client.get("/api/notes/" + title, headers=self.headers).status_code,
             404,
@@ -524,7 +526,7 @@ class PublicApiTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 401, response.text)
 
     def test_private_attachments_are_sandboxed(self):
-        attachments = Path("data/attachments")
+        attachments = (self.workspace_path / "attachments")
         attachments.mkdir(exist_ok=True)
         for name, content, inline in (
             ("private.svg", b'<svg onload="alert(1)"/>', False),
@@ -534,7 +536,7 @@ class PublicApiTests(unittest.TestCase):
             with self.subTest(name=name):
                 (attachments / name).write_bytes(content)
                 self.assertEqual(self.client.get("/api/attachments/" + name).status_code, 401)
-                response = self.client.get("/api/attachments/" + name, headers=self.headers)
+                response = self.client.get("/api/attachments/" + name, params={"viewer": self.owner_id}, headers=self.headers)
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.headers["x-content-type-options"], "nosniff")
                 self.assertIn("sandbox", response.headers["content-security-policy"])
@@ -598,7 +600,7 @@ class PublicApiTests(unittest.TestCase):
 
         renamed = self.client.patch(
             "/api/notes/Shared",
-            json={"newTitle": "Renamed"},
+            json={"newTitle": "Renamed", "revision": update.json()["revision"]},
             headers=self.headers,
         )
         self.assertEqual(renamed.status_code, 200, renamed.text)
@@ -613,9 +615,9 @@ class PublicApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/public/notes/hello-world").status_code, 404)
 
     def test_attachments_cannot_be_exposed_by_public_edits(self):
-        Path("data/attachments").mkdir(exist_ok=True)
-        Path("data/attachments/public.png").write_bytes(b"public image")
-        Path("data/attachments/secret.png").write_bytes(b"private image")
+        (self.workspace_path / "attachments").mkdir(exist_ok=True)
+        (self.workspace_path / "attachments/public.png").write_bytes(b"public image")
+        (self.workspace_path / "attachments/secret.png").write_bytes(b"private image")
         self.create_note("WithImages", "![x](attachments/public.png)")
         self.publish("WithImages", mode="custom", permission="edit", slug="images")
 
@@ -643,6 +645,93 @@ class PublicApiTests(unittest.TestCase):
         self.assertEqual(
             self.client.get("/api/attachments/secret.png").status_code, 401
         )
+
+    def provision_account(self, username):
+        created = self.client.post("/api/admin/users", headers=self.headers, json={"username": username})
+        self.assertEqual(created.status_code, 201, created.text)
+        account = created.json()
+        signed_in = self.client.post("/api/token", json={
+            "username": username, "password": account["temporaryPassword"],
+        })
+        self.assertEqual(signed_in.status_code, 200, signed_in.text)
+        headers = {"Authorization": "Bearer " + signed_in.json()["access_token"]}
+        self.assertEqual(self.client.get("/api/shared-notes", headers=headers).status_code, 403)
+        password = self.client.post("/api/me/password", headers=headers, json={
+            "currentPassword": account["temporaryPassword"], "newPassword": "permanent-" + username + "-password",
+        })
+        self.assertEqual(password.status_code, 200, password.text)
+        return account["user"], {"Authorization": "Bearer " + password.json()["access_token"]}
+
+    def test_internal_sharing_is_independent_of_publication(self):
+        from flatnotes import main
+
+        reader, reader_headers = self.provision_account("internal-reader")
+        outsider, outsider_headers = self.provision_account("internal-outsider")
+        self.create_note("InternalOnly", "private collaboration")
+        note = self.client.get("/api/notes/InternalOnly", headers=self.headers).json()
+        with patch.object(main.global_config, "sharing_enabled", False):
+            shared = self.client.put("/api/note-shares/" + note["id"], headers=self.headers,
+                                     json={"recipients": [{"userId": reader["id"], "permission": "read"}]})
+            self.assertEqual(shared.status_code, 200, shared.text)
+            self.assertEqual(self.client.get("/api/shared-notes/" + note["id"], headers=reader_headers).status_code, 200)
+            self.assertEqual(self.client.get("/api/shared-notes/" + note["id"], headers=outsider_headers).status_code, 404)
+        self.assertIsNone(self.client.get("/api/notes/InternalOnly/publication", headers=self.headers).json())
+        self.assertEqual(self.client.get("/api/public/notes/internalonly").status_code, 404)
+        self.assertEqual(self.client.get("/api/admin/users", headers=reader_headers).status_code, 403)
+        blocked = self.client.patch("/api/shared-notes/" + note["id"], headers=reader_headers,
+                                    json={"newContent": "blocked", "revision": note["revision"]})
+        self.assertEqual(blocked.status_code, 403)
+
+    def test_duplicate_owner_titles_and_public_links_are_isolated(self):
+        other, headers = self.provision_account("other-owner")
+        self.create_note("DuplicateOwnerTitle", "first owner")
+        created = self.client.post("/api/notes", headers=headers,
+                                   json={"title": "DuplicateOwnerTitle", "content": "second owner"})
+        self.assertEqual(created.status_code, 200, created.text)
+        self.publish("DuplicateOwnerTitle", mode="custom", slug="first-owner-link")
+        other_publication = self.client.put("/api/notes/DuplicateOwnerTitle/publication", headers=headers,
+                                            json={"slugMode": "custom", "slug": "second-owner-link", "permission": "read"})
+        self.assertEqual(other_publication.status_code, 200, other_publication.text)
+        self.assertEqual(self.client.get("/api/public/notes/first-owner-link").json()["content"], "first owner")
+        self.assertEqual(self.client.get("/api/public/notes/second-owner-link").json()["content"], "second owner")
+        disabled = self.client.patch("/api/admin/users/" + other["id"], headers=self.headers, json={"enabled": False})
+        self.assertEqual(disabled.status_code, 200, disabled.text)
+        self.assertEqual(self.client.get("/api/public/notes/second-owner-link").status_code, 404)
+        self.assertEqual(self.client.get("/api/notes/DuplicateOwnerTitle", headers=headers).status_code, 401)
+        self.assertEqual(self.client.get("/api/public/notes/first-owner-link").status_code, 200)
+
+    def test_owner_internal_and_public_edits_share_revision_checks(self):
+        editor, headers = self.provision_account("shared-editor")
+        self.create_note("RevisionPaths", "initial")
+        note = self.client.get("/api/notes/RevisionPaths", headers=self.headers).json()
+        self.client.put("/api/note-shares/" + note["id"], headers=self.headers,
+                        json={"recipients": [{"userId": editor["id"], "permission": "edit"}]})
+        self.publish("RevisionPaths", mode="custom", permission="edit", slug="revision-paths")
+        edited = self.client.patch("/api/shared-notes/" + note["id"], headers=headers,
+                                   json={"newContent": "recipient change", "revision": note["revision"]})
+        self.assertEqual(edited.status_code, 200, edited.text)
+        for route, auth_headers in (("/api/notes/RevisionPaths", self.headers), ("/api/public/notes/revision-paths", {})):
+            stale = self.client.patch(route, headers=auth_headers,
+                                      json={"newContent": "stale change", "revision": note["revision"]})
+            self.assertEqual(stale.status_code, 409, stale.text)
+        current = edited.json()
+        renamed = self.client.patch("/api/notes/RevisionPaths", headers=self.headers,
+                                    json={"newTitle": "RevisionRenamed", "revision": current["revision"]})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(renamed.json()["id"], note["id"])
+        self.assertEqual(self.client.get("/api/shared-notes/" + note["id"], headers=headers).json()["title"], "RevisionRenamed")
+        self.assertEqual(self.client.get("/api/public/notes/revision-paths").json()["title"], "RevisionRenamed")
+
+    def test_recreated_note_never_inherits_old_public_url(self):
+        self.create_note("RecreatedPublic", "original")
+        self.publish("RecreatedPublic", mode="custom", slug="retired-original")
+        (self.workspace_path / "RecreatedPublic.md").unlink()
+        self.create_note("RecreatedPublic", "replacement")
+        self.assertEqual(self.client.get("/api/public/notes/retired-original").status_code, 404)
+        collision = self.client.put("/api/notes/RecreatedPublic/publication", headers=self.headers,
+                                     json={"slugMode": "custom", "slug": "retired-original", "permission": "read"})
+        self.assertEqual(collision.status_code, 409, collision.text)
+        self.assertEqual(self.client.get("/api/public/notes/retired-original").status_code, 404)
 
     def test_duplicate_slugs_rejected(self):
         self.create_note("First", "first")

@@ -1,15 +1,16 @@
-"""WebAuthn endpoints for the configured single-user account."""
+"""WebAuthn endpoints for authenticated local accounts."""
 import hashlib
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security.utils import get_authorization_scheme_param
 from pydantic import Field, StringConstraints
 from webauthn.helpers import base64url_to_bytes, bytes_to_base64url
 
-from flatnotes.auth.models import Login, Token
+from flatnotes.auth.models import Token
 from flatnotes.auth.passkeys import InvalidPasskey, PasskeyConflict, PasskeyRateLimit
-from flatnotes.context import auth, auth_deps, passkey_store
+from flatnotes.context import auth, passkey_store
+from flatnotes.api_accounts import ready_user, fresh
 from flatnotes.helpers import CustomBaseModel
 
 router = APIRouter(prefix="/api/passkeys")
@@ -47,36 +48,28 @@ def session_binding(request):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def verify_fresh(data):
-    if auth.is_totp_enabled and (len(data.totp) != 6 or not data.totp.isascii() or not data.totp.isdigit()):
-        raise HTTPException(401, "Invalid account credentials")
-    password = data.password + data.totp if auth.is_totp_enabled else data.password
-    try:
-        auth.verify_login(Login(username=auth.username, password=password))
-    except ValueError:
-        raise HTTPException(401, "Invalid account credentials") from None
-
-
-@router.post("/register/options", dependencies=auth_deps)
-def registration_options(request: Request, data: FreshCredentials, response: Response):
+@router.post("/register/options")
+def registration_options(request: Request, data: FreshCredentials, response: Response, user=Depends(ready_user)):
     guard(request)
-    verify_fresh(data)
+    fresh(user, data.password, data.totp)
     response.headers["Cache-Control"] = "no-store"
     try:
-        return passkey_store.registration_options(session_binding(request))
+        return passkey_store.registration_options(session_binding(request), user)
+    except InvalidPasskey:
+        raise HTTPException(401, "Account credentials changed; sign in again") from None
     except PasskeyConflict:
         raise HTTPException(409, "Passkey limit reached") from None
     except PasskeyRateLimit:
         raise HTTPException(429, "Too many outstanding challenges") from None
 
 
-@router.post("/register/verify", status_code=201, dependencies=auth_deps)
-def register(request: Request, data: Registration, response: Response):
+@router.post("/register/verify", status_code=201)
+def register(request: Request, data: Registration, response: Response, user=Depends(ready_user)):
     guard(request)
     response.headers["Cache-Control"] = "no-store"
     try:
         return passkey_store.register(
-            data.challenge_id, session_binding(request), data.name, data.credential
+            data.challenge_id, session_binding(request), data.name, data.credential, user
         )
     except InvalidPasskey:
         raise HTTPException(400, "Passkey registration failed") from None
@@ -99,28 +92,38 @@ def authenticate(request: Request, data: Verification, response: Response):
     guard(request)
     response.headers["Cache-Control"] = "no-store"
     try:
-        passkey_store.authenticate(data.challenge_id, data.credential)
-    except InvalidPasskey:
+        user = passkey_store.authenticate(data.challenge_id, data.credential)
+        if user is None:
+            raise InvalidPasskey()
+        token = auth.issue_token(user)
+    except (InvalidPasskey, ValueError):
         raise HTTPException(401, "Passkey authentication failed") from None
-    return auth.issue_token()
+    return token
 
 
-@router.get("", dependencies=auth_deps)
-def list_passkeys(response: Response):
+@router.get("")
+def list_passkeys(response: Response, user=Depends(ready_user)):
     response.headers["Cache-Control"] = "no-store"
-    return passkey_store.list_credentials()
+    try:
+        return passkey_store.list_credentials(user)
+    except InvalidPasskey:
+        raise HTTPException(401, "Account credentials changed; sign in again") from None
 
 
-@router.delete("/{credential_id}", status_code=204, dependencies=auth_deps)
-def delete_passkey(request: Request, credential_id: str, data: FreshCredentials):
+@router.delete("/{credential_id}", status_code=204)
+def delete_passkey(request: Request, credential_id: str, data: FreshCredentials, user=Depends(ready_user)):
     guard(request)
-    verify_fresh(data)
+    fresh(user, data.password, data.totp)
     try:
         raw_id = base64url_to_bytes(credential_id)
         if bytes_to_base64url(raw_id) != credential_id:
             raise ValueError()
     except (ValueError, TypeError):
         raise HTTPException(404, "Passkey not found") from None
-    if not passkey_store.delete(raw_id):
+    try:
+        removed = passkey_store.delete(raw_id, user)
+    except InvalidPasskey:
+        raise HTTPException(401, "Account credentials changed; sign in again") from None
+    if not removed:
         raise HTTPException(404, "Passkey not found")
     return Response(status_code=204)

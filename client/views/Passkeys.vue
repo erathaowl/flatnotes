@@ -101,7 +101,7 @@ import { getToastOptions } from "../helpers.js";
 const globalStore = useGlobalStore();
 const toast = useToast();
 const enabled = computed(() => globalStore.config.passkeyEnabled === true);
-const totpEnabled = computed(() => globalStore.config.authType === authTypes.totp);
+const totpEnabled = computed(() => Boolean(globalStore.currentUser?.totpEnabled));
 const supported = browserSupportsWebAuthn();
 const passkeys = ref([]);
 const loaded = ref(false);

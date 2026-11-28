@@ -2,8 +2,8 @@
 
 flatnotes exposes OpenAPI documentation at `/docs` and the schema at
 `/openapi.json`. Prefixes follow `FLATNOTES_PATH_PREFIX` when configured.
-This page explains the note, publishing and encrypted-byte routes used by
-the 6.6.0 frontend. See the generated schema for exact response models.
+This page explains the account, sharing, note and encrypted-byte routes used by
+the 7.0.0 frontend. See the generated schema for exact response models.
 
 ## Authentication
 
@@ -11,13 +11,48 @@ In `password` and `totp` modes, authenticated endpoints require a JWT
 in the `Authorization: Bearer ...` header or the supported authentication
 cookie. The login endpoint is `POST /api/token`.
 
-For TOTP login, the client combines the configured account password
-with the current six-digit one-time code **for account authentication**.
-This is completely independent of each protected note's encryption
-password, which is never sent to the API.
+The JSON login body contains `username`, `password` and, when enrolled, `totp`.
+Appending the current six-digit code to the password remains compatible with
+legacy API clients. A token identifies an immutable user ID and token version.
+Every authenticated request checks the live account, enabled state and version;
+resetting credentials or disabling an account invalidates its prior sessions.
+The protected note's encryption password is never sent to the API.
+
+New accounts must replace their temporary password and complete required TOTP
+enrollment. `/api/me` and setup routes remain available during this process;
+normal note and sharing APIs return HTTP 403 until setup is complete. Cookie
+authenticated mutations validate the request origin. Use a Bearer token for
+non-browser clients.
 
 `none` and `read_only` are instance-wide anonymous access modes; use
-`password` or `totp` to keep unshared notes private.
+`password` or `totp` to keep unshared notes private. An initialized multiuser
+volume cannot be started in either anonymous mode.
+
+### Account management
+
+| Method | Endpoint | Request / result |
+| --- | --- | --- |
+| GET | `/api/me` | Current user, role, enabled state and setup requirements |
+| POST | `/api/me/password` | `{currentPassword,newPassword,totp?}` → replacement session and user |
+| POST | `/api/me/totp/setup` | `{password,totp?}` → temporary enrollment `secret` and `uri` |
+| POST | `/api/me/totp/confirm` | `{code}` → replacement session and user |
+| DELETE | `/api/me/totp` | `{password,totp?}`; allowed when TOTP is optional |
+| GET | `/api/admin/users` | Administrator-only user list |
+| POST | `/api/admin/users` | `{username,role}` → `{user,temporaryPassword}` (201) |
+| PATCH | `/api/admin/users/{id}` | `{role?,enabled?}` → updated user |
+| POST | `/api/admin/users/{id}/reset-password` | New temporary password; existing factors retained |
+| POST | `/api/admin/users/{id}/recover` | New temporary password; sessions, TOTP and passkeys revoked |
+| GET | `/api/share-recipients?q=...` | Up to 100 enabled accounts other than the current user; IDs and usernames |
+
+Roles are `admin` and `user`. Temporary passwords last 24 hours and must be
+changed. New personal passwords contain 12 to 4096 characters. The last enabled
+administrator cannot be disabled or demoted. There is no registration API and
+administrator status does not grant access to another user's notes.
+
+The user response includes `id`, `username`, `role`, `enabled`,
+`mustChangePassword`, `tokenVersion`, `totpEnabled`, `totpRequired`,
+`setupRequired`, `createdAt` and `lastLoginAt`. Treat enrollment secrets and
+temporary passwords as credentials; never write them into request logs.
 
 ### Optional passkey API
 
@@ -45,17 +80,88 @@ HTTP 429. See [Passkey Authentication](Passkey-Authentication.md).
 | --- | --- | --- |
 | GET | `/api/config` | Public UI flags, branding, auth type and password-policy settings |
 | GET | `/api/auth-check` | Check current authentication |
-| GET | `/api/search` | Search ordinary Markdown notes |
-| GET | `/api/tags` | Read ordinary-note tags |
+| GET | `/api/search` | Search the current user's ordinary Markdown notes |
+| GET | `/api/tags` | Read the current user's ordinary-note tags |
 | POST | `/api/notes` | Create ordinary note (authenticated write) |
 | GET | `/api/notes/{title}` | Read ordinary note |
 | PATCH | `/api/notes/{title}` | Update title and/or body |
 | DELETE | `/api/notes/{title}` | Delete ordinary note |
 | POST | `/api/attachments` | Upload ordinary-note attachment |
-| GET | `/api/attachments/{filename}` | Read ordinary-note attachment |
+| GET | `/api/attachments/{filename}?viewer={userId}` | Read the current owner's attachment, including previews before the first note save |
 
 The ordinary-note API operates on plaintext Markdown. Use the
 encrypted-note API when plaintext must never reach the server.
+
+In authenticated mode these routes operate on the current user's workspace.
+The note response includes its stable catalog `id`, `revision`, `ownerId`,
+`ownerUsername` and `permission`, alongside `title`, `content` and `lastModified`.
+
+Owner `PATCH /api/notes/{title}` requires the previously read `revision` and
+accepts `newTitle` and/or `newContent`:
+
+```json
+{
+  "newContent": "Updated Markdown",
+  "revision": "<revision from the last GET>"
+}
+```
+
+A stale revision returns HTTP 409. Omit `newContent` for a rename-only update;
+explicit owner content saves also approve the attachment references in that
+content. This matters after a recipient has edited a shared note. Owner,
+internal-editor and public-editor writes participate in the same revision check.
+Fresh anonymous installations retain their existing ordinary-note API behavior.
+
+## Internal sharing
+
+All routes below require a fully initialized, enabled account. They do not create
+public links and remain available when `FLATNOTES_SHARING_ENABLED=false`.
+
+| Method | Endpoint | Request / result |
+| --- | --- | --- |
+| GET | `/api/note-shares/{noteId}` | Owner-only recipient list |
+| PUT | `/api/note-shares/{noteId}` | Owner-only replacement of the complete recipient list |
+| GET | `/api/shared-notes` | Notes granted to the current user, with owner and permission metadata |
+| GET | `/api/shared-notes/{noteId}` | Plain note metadata and content, or encrypted-note metadata |
+| PATCH | `/api/shared-notes/{noteId}` | Editor-only `{newContent,revision}` for an ordinary note |
+| GET | `/api/shared-notes/{noteId}/encrypted` | Raw encrypted envelope; read access only |
+| POST | `/api/shared-notes/{noteId}/attachments` | Editor-only multipart `file`; adds the uploaded file to this note's allowed attachments |
+| GET | `/api/note-files/{noteId}/{filename}?viewer={userId}` | Note-authorized attachment for the expected authenticated viewer |
+
+`noteId` is the stable catalog ID, including for encrypted notes. It differs from
+an encrypted envelope's cryptographic ID. Grant replacement uses:
+
+```json
+{
+  "recipients": [
+    {"userId": "<recipient ID>", "permission": "read"},
+    {"userId": "<another recipient ID>", "permission": "edit"}
+  ]
+}
+```
+
+GET and PUT grant responses are arrays of `{userId,username,permission,enabled}`.
+An empty array revokes all internal recipients. Encrypted notes accept only
+`read`; protecting a shared ordinary note retains its catalog ID and reduces
+existing grants to `read`.
+
+Shared metadata contains `id`, `kind`, `title`, `ownerId`, `ownerUsername`,
+`permission`, `lastModified` and `revision`. Plain-note detail also includes
+`content`. Encrypted metadata uses the generic title `Encrypted note`; the real
+title stays encrypted. Ciphertext responses include `X-Note-Id`, `X-Catalog-Id`
+and `X-Revision`, using the same envelope format as the owner API.
+
+Recipients can edit ordinary content only when granted `edit`. Rename, delete,
+protection changes and recipient/publication management remain owner-only.
+Disabled owners suspend access for their recipients; disabled recipients cannot
+use their grants. Missing authorization generally returns HTTP 404 to avoid
+disclosing another user's note.
+
+Attachment URLs must bind both the note and the expected viewer. The required
+`viewer` query parameter must match the authenticated user. A recipient receives
+only files associated with that note; adding a guessed owner's filename to
+Markdown does not authorize it. Markdown itself retains relative
+`attachments/...` references and the frontend rewrites them to protected routes.
 
 ## Public ordinary-note endpoints
 
@@ -89,7 +195,7 @@ old URL. Anonymous edits use a returned `revision` value and
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | `/api/encrypted-notes` | List opaque note IDs and modified times |
+| GET | `/api/encrypted-notes` | List the owner's opaque note IDs, catalog IDs and modified times |
 | GET | `/api/encrypted-notes/{id}` | Download raw encrypted envelope |
 | PUT | `/api/encrypted-notes/{id}` | Create or replace encrypted envelope |
 | DELETE | `/api/encrypted-notes/{id}` | Delete ciphertext and publication, no note password required |
@@ -101,7 +207,9 @@ old URL. Anonymous edits use a returned `revision` value and
 The `id` is a 32-character lowercase hexadecimal identifier. The
 `GET` response body is raw encrypted bytes with
 `Content-Type: application/octet-stream`. It includes the headers
-`X-Revision` (SHA-256 of ciphertext) and `X-Note-Id`.
+`X-Revision` (SHA-256 of ciphertext), `X-Note-Id` and `X-Catalog-Id` in
+authenticated mode. List/save results also include `catalogId`; use that value
+for internal-sharing endpoints.
 
 `PUT` sends ciphertext as the body and `X-Revision` as a header.
 Use `X-Revision: *` when creating a new note; subsequent updates
@@ -111,7 +219,8 @@ The conversion endpoint requires `X-Source-Modified` matching
 the original `.md` file's last-modified timestamp. HTTP 409
 prevents replacing a newer source. The browser can encrypt current
 unsaved editor changes directly; the server writes ciphertext and
-removes the old plaintext file and publication.
+removes the old plaintext file and publication. The catalog ID survives the
+conversion, with internal recipients reduced to read access.
 
 **Protect for a new unsaved ordinary note** uses
 `PUT /api/encrypted-notes/{id}` and `X-Revision: *`,
@@ -171,7 +280,7 @@ The Share dialog stages new-note settings in the browser until the first success
 
 `FLATNOTES_ENCRYPTION_ENABLED=false` disables new encryption and
 encrypted writes. Existing ciphertext remains readable; deletion by
-an authorized account remains available.
+its owner remains available.
 
 `FLATNOTES_SHARING_ENABLED=false` suspends encrypted-note publication
 endpoints. Publication flags are exposed through `/api/config`.
@@ -179,10 +288,11 @@ The switch is enforced by both ordinary-note and encrypted-note
 publication endpoints, including anonymous GET and write routes.
 Existing publication settings remain in SQLite and are restored
 when the switch is enabled again.
+Internal-sharing endpoints remain available throughout.
 
 Common responses: HTTP 401 for missing account authentication, 403
 for disallowed writes, 404 for unavailable notes/publications, 409
-for revision or slug collisions, and 422 for invalid values.
+for revision or slug collisions, 422 for invalid values, and 429 for rate limits.
 
 ## API cautions
 

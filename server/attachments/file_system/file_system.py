@@ -2,6 +2,7 @@ import os
 import shutil
 import urllib.parse
 from datetime import datetime
+from pathlib import Path
 
 from fastapi import UploadFile
 from fastapi.responses import FileResponse
@@ -12,13 +13,15 @@ from ..models import AttachmentCreateResponse
 
 
 class FileSystemAttachments:
-    def __init__(self):
-        self.base_path = get_env("FLATNOTES_PATH", mandatory=True)
+    def __init__(self, base_path=None):
+        self.base_path = str(base_path or get_env("FLATNOTES_PATH", mandatory=True))
         if not os.path.exists(self.base_path):
             raise NotADirectoryError(
                 f"'{self.base_path}' is not a valid directory."
             )
         self.storage_path = os.path.join(self.base_path, "attachments")
+        if os.path.islink(self.storage_path):
+            raise ValueError("The attachment directory cannot be a symbolic link")
         os.makedirs(self.storage_path, exist_ok=True)
 
     def create(self, file: UploadFile) -> AttachmentCreateResponse:
@@ -36,22 +39,32 @@ class FileSystemAttachments:
     def get(self, filename: str) -> FileResponse:
         """Get a specific attachment."""
         is_valid_filename(filename)
-        filepath = os.path.join(self.storage_path, filename)
+        filepath = self.path(filename)
         if not os.path.isfile(filepath):
             raise FileNotFoundError(f"'{filename}' not found.")
         extension = os.path.splitext(filename)[1].lower()
         headers = {
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "sandbox",
+            "Cache-Control": "private, no-store",
         }
         if extension not in {".png", ".jpg", ".jpeg", ".gif", ".webp"}:
             headers["Content-Disposition"] = "attachment"
         return FileResponse(filepath, headers=headers)
 
     def _save_file(self, file: UploadFile):
-        filepath = os.path.join(self.storage_path, file.filename)
+        filepath = self.path(file.filename)
         with open(filepath, "xb") as f:
             shutil.copyfileobj(file.file, f)
+
+    def path(self, filename: str) -> str:
+        is_valid_filename(filename)
+        if not filename or filename in (".", "..") or "\x00" in filename:
+            raise ValueError("Invalid attachment filename")
+        path = Path(self.storage_path) / filename
+        if path.is_symlink():
+            raise ValueError("Symbolic links cannot be used as attachments")
+        return str(path)
 
     def _datetime_suffix_filename(self, filename: str) -> str:
         """Add a timestamp suffix to the filename."""

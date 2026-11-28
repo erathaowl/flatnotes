@@ -1,11 +1,11 @@
 {
   "name": "flatnotes",
-  "version": "6.6.0",
+  "version": "7.0.0",
   "type": "module",
   "description": "Self-hosted Markdown notes with browser encryption, expiration and sharing.",
   "main": "client/index.html",
   "scripts": {
-    "test": "node scripts/test-crypto.mjs && node scripts/test-password-policy.mjs && node scripts/test-note-ui.mjs && node scripts/test-docs.mjs",
+    "test": "node scripts/test-crypto.mjs && node scripts/test-password-policy.mjs && node scripts/test-note-ui.mjs && node scripts/test-docs.mjs && node scripts/test-multiuser-ui.mjs",
     "build": "vite build",
     "watch": "vite build --watch",
     "dev": "vite"

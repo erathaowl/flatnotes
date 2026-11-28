@@ -1,6 +1,7 @@
-"""Authentication and API-route smoke tests for the single-user deployment."""
+"""Authentication and revocable session tests for local accounts."""
 
 import os
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -15,7 +16,10 @@ from flatnotes.global_config import AuthType
 
 class AuthenticationTests(unittest.TestCase):
     def build_auth(self, mode):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
         environment = {
+            "FLATNOTES_PATH": directory.name,
             "FLATNOTES_USERNAME": "owner",
             "FLATNOTES_PASSWORD": "account-password",
             "FLATNOTES_SECRET_KEY": "test-only-session-secret",
@@ -31,7 +35,7 @@ class AuthenticationTests(unittest.TestCase):
     def test_password_login_and_signed_token(self):
         auth = self.build_auth(AuthType.PASSWORD)
         token = auth.login(Login(username="OWNER", password="account-password")).access_token
-        self.assertIsNone(auth._validate_token(token))
+        self.assertEqual(auth._validate_token(token)["id"], auth.bootstrap_user_id)
         with self.assertRaises(ValueError):
             auth.login(Login(username="owner", password="wrong"))
         with self.assertRaises(JWTError):
@@ -55,7 +59,7 @@ class AuthenticationTests(unittest.TestCase):
             password="account-password" + auth.totp.now(),
         )
         token = auth.login(valid).access_token
-        self.assertIsNone(auth._validate_token(token))
+        self.assertEqual(auth._validate_token(token)["id"], auth.bootstrap_user_id)
         with self.assertRaises(ValueError):
             auth.login(valid)
         with self.assertRaises(ValueError):
@@ -65,7 +69,7 @@ class AuthenticationTests(unittest.TestCase):
         auth = self.build_auth(AuthType.PASSWORD)
         token = auth.issue_token()
         self.assertEqual(token.token_type, "bearer")
-        self.assertIsNone(auth._validate_token(token.access_token))
+        self.assertEqual(auth._validate_token(token.access_token)["id"], auth.bootstrap_user_id)
         with self.assertRaises(ValueError):
             auth.verify_login(Login(username="owner", password="wrong"))
 

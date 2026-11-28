@@ -4,7 +4,7 @@ from html import escape
 import mimetypes
 from threading import Event, Thread
 
-from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -14,9 +14,11 @@ from flatnotes.global_config import AuthType, GlobalConfigResponseModel
 from flatnotes.helpers import replace_base_href
 from flatnotes.notes.models import SearchResult
 from flatnotes.expiration import ExpirationError
+from flatnotes.users import LoginRateLimit
 from flatnotes.context import (
     global_config, auth, auth_deps, note_storage, attachment_storage,
     publication_store, encrypted_store, encrypted_publications, expiration_store,
+    workspaces, get_workspace, cleanup_expired,
 )
 from flatnotes.api_notes import router as notes_router
 from flatnotes.api_publications import router as publications_router
@@ -29,7 +31,7 @@ cleanup_stopped = Event()
 def cleanup_expired_notes():
     while not cleanup_stopped.wait(60):
         try:
-            expiration_store.cleanup(note_storage, encrypted_store)
+            cleanup_expired()
         except Exception:
             from flatnotes.logger import logger
             logger.exception("Expiration cleanup failed; retrying")
@@ -41,6 +43,14 @@ app = FastAPI(
     openapi_url=global_config.path_prefix + "/openapi.json",
 )
 FRONTEND_DIR = Path(__file__).resolve().parent / "web" / "dist"
+
+
+@app.middleware("http")
+async def prevent_api_caching(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(global_config.path_prefix + "/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 @app.exception_handler(ExpirationError)
@@ -63,6 +73,10 @@ def stop_cleanup():
 @router.get("/", include_in_schema=False)
 @router.get("/login", include_in_schema=False)
 @router.get("/passkeys", include_in_schema=False)
+@router.get("/account", include_in_schema=False)
+@router.get("/admin/users", include_in_schema=False)
+@router.get("/shared", include_in_schema=False)
+@router.get("/shared/{id}", include_in_schema=False)
 @router.get("/search", include_in_schema=False)
 @router.get("/new", include_in_schema=False)
 @router.get("/encrypted", include_in_schema=False)
@@ -75,7 +89,7 @@ def root(request: Request, title: str = ""):
     html = replace_base_href(html, global_config.path_prefix)
     html = html.replace("<title>flatnotes</title>", f"<title>{escape(global_config.site_title)}</title>")
     is_public = request.url.path.startswith(global_config.path_prefix + "/p/")
-    is_encrypted = request.url.path.startswith(global_config.path_prefix + "/e/")
+    is_encrypted = request.url.path.startswith((global_config.path_prefix + "/e/", global_config.path_prefix + "/shared/"))
     if is_public:
         slug = request.url.path.rsplit("/", 1)[-1]
         is_encrypted = encrypted_publications.get(slug=slug) is not None
@@ -104,9 +118,11 @@ def root(request: Request, title: str = ""):
 if global_config.auth_type not in [AuthType.NONE, AuthType.READ_ONLY]:
 
     @router.post("/api/token", response_model=Token)
-    def token(data: Login):
+    def token(data: Login, request: Request):
         try:
-            return auth.login(data)
+            return auth.login(data, request)
+        except LoginRateLimit:
+            raise HTTPException(429, "Too many authentication attempts", headers={"Retry-After": "60"})
         except ValueError:
             raise HTTPException(
                 status_code=401, detail=api_messages.login_failed
@@ -134,11 +150,14 @@ def search(
     sort: Literal["score", "title", "lastModified"] = "score",
     order: Literal["asc", "desc"] = "desc",
     limit: int = None,
+    workspace=Depends(get_workspace),
 ):
     """Perform a full text search on all notes."""
     if sort == "lastModified":
         sort = "last_modified"
-    return note_storage.search(term, sort=sort, order=order, limit=limit)
+    if workspaces:
+        workspaces.reconcile(workspace.owner_id)
+    return workspace.notes.search(term, sort=sort, order=order, limit=limit)
 
 
 @router.get(
@@ -146,9 +165,9 @@ def search(
     dependencies=auth_deps,
     response_model=List[str],
 )
-def get_tags():
+def get_tags(workspace=Depends(get_workspace)):
     """Get a list of all indexed tags."""
-    return note_storage.get_tags()
+    return workspace.notes.get_tags()
 
 
 # endregion
@@ -160,6 +179,7 @@ def get_config():
     """Retrieve server-side config required for the UI."""
     return GlobalConfigResponseModel(
         auth_type=global_config.auth_type,
+        multiuser_enabled=workspaces is not None,
         passkey_enabled=global_config.passkey_enabled,
         encryption_enabled=global_config.encryption_enabled,
         sharing_enabled=global_config.sharing_enabled,
@@ -223,6 +243,12 @@ app.include_router(notes_router, prefix=global_config.path_prefix)
 app.include_router(publications_router, prefix=global_config.path_prefix)
 app.include_router(encrypted_router, prefix=global_config.path_prefix)
 app.include_router(attachments_router, prefix=global_config.path_prefix)
+if workspaces:
+    from flatnotes.api_accounts import router as accounts_router
+    from flatnotes.api_shared import router as shared_router
+
+    app.include_router(accounts_router, prefix=global_config.path_prefix)
+    app.include_router(shared_router, prefix=global_config.path_prefix)
 if global_config.passkey_enabled:
     from flatnotes.api_passkeys import router as passkeys_router
 

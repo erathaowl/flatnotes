@@ -3,6 +3,11 @@
     <h2 class="mb-4 text-xl">Share note</h2>
     <p class="mb-4 truncate text-sm text-theme-text-muted">{{ title }}</p>
 
+    <PeopleSharing v-if="isVisible && noteId && globalStore.currentUser" :key="noteId" :noteId="noteId" :encrypted="Boolean(encryptedId)" @updated="emit('people-updated', $event)" />
+    <p v-else-if="draft && globalStore.currentUser" class="mb-4 text-sm text-theme-text-muted">Save this note before selecting people to share it with.</p>
+
+    <template v-if="globalStore.config.sharingEnabled">
+    <h3 class="mb-2 font-semibold">Public link</h3>
     <label class="mb-1 block font-semibold" for="publication-access">Access</label>
     <select
       id="publication-access"
@@ -58,7 +63,7 @@
         <span>
           Automatically delete this note when the share expires
           <span class="mt-1 block text-xs text-theme-text-muted">
-            Permanently deletes the original note after expiration. Leave unchecked to retain it.
+            Permanently deletes the original note for all recipients after expiration. Leave unchecked to retain it.
           </span>
         </span>
       </label>
@@ -75,18 +80,20 @@
       </p>
     </template>
 
+    </template>
+
     <p v-if="errorMessage" role="alert" class="mb-4 text-sm text-theme-danger">{{ errorMessage }}</p>
 
     <div class="sticky bottom-0 z-10 -mx-6 -mb-4 flex flex-wrap justify-end gap-2 bg-theme-background px-6 py-4">
-      <CustomButton v-if="published && !draft" label="Unpublish" style="danger" :disabled="busy" @click="unpublish" />
+      <CustomButton v-if="globalStore.config.sharingEnabled && published && !draft" label="Unpublish" style="danger" :disabled="busy" @click="unpublish" />
       <CustomButton
-        v-if="published && !published.expired && access !== 'private' && previewSlug === published.slug"
+        v-if="globalStore.config.sharingEnabled && published && !published.expired && access !== 'private' && previewSlug === published.slug"
         label="Copy link"
         :disabled="busy || !previewSlug"
         @click="copyLink"
       />
       <CustomButton label="Close" @click="isVisible = false" />
-      <CustomButton v-if="draft || access !== 'private'" :label="draft ? 'Apply' : 'Save'" style="cta" :disabled="busy" @click="save" />
+      <CustomButton v-if="globalStore.config.sharingEnabled && (draft || access !== 'private')" :label="draft ? 'Apply' : 'Save'" style="cta" :disabled="busy" @click="save" />
     </div>
   </Modal>
 </template>
@@ -102,17 +109,21 @@ import CustomButton from "./CustomButton.vue";
 import ExpirationSelect from "./ExpirationSelect.vue";
 import Modal from "./Modal.vue";
 import TextInput from "./TextInput.vue";
+import PeopleSharing from "./PeopleSharing.vue";
+import { useGlobalStore } from "../globalStore.js";
 
 const props = defineProps({
   title: String,
+  noteId: String,
   encryptedId: String,
   draft: { type: Boolean, default: false },
   initialSettings: { type: Object, default: null },
   getVerifier: { type: Function, default: null },
 });
-const emit = defineEmits(["updated"]);
+const emit = defineEmits(["updated", "people-updated"]);
 const isVisible = defineModel({ type: Boolean });
 const router = useRouter();
+const globalStore = useGlobalStore();
 const published = ref(null);
 const access = ref("private");
 const slugMode = ref("random");
@@ -158,6 +169,7 @@ const previewUrl = computed(() => previewSlug.value
 );
 
 async function load() {
+  if (!globalStore.config.sharingEnabled) return;
   busy.value = true;
   errorMessage.value = "";
   if (props.draft) {

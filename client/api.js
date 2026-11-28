@@ -3,31 +3,45 @@ import * as constants from "./constants.js";
 import { Note, SearchResult } from "./classes.js";
 
 import axios from "axios";
-import { getStoredToken } from "./tokenStorage.js";
+import { clearStoredToken, getStoredToken, getSessionGeneration, isCurrentSession } from "./tokenStorage.js";
 import { getToastOptions } from "./helpers.js";
 import router from "./router.js";
 
 const api = axios.create();
 
-api.interceptors.request.use(
-  // If the request is not for the token endpoint, add the token to the headers.
-  function (config) {
-    if (config.url !== "api/token" && !config.url?.startsWith("api/passkeys/login/")) {
-      const token = getStoredToken();
-      if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-      }
-    }
-    return config;
-  },
-  function (error) {
-    return Promise.reject(error);
-  },
-);
+function publicRequest(url) {
+  return url === "api/token" || url === "api/config" ||
+    url?.startsWith("api/public/") || url?.startsWith("api/passkeys/login/");
+}
+
+api.interceptors.request.use((config) => {
+  config.privateRequest = !publicRequest(config.url);
+  if (config.privateRequest) {
+    const token = getStoredToken();
+    if (!isCurrentSession()) throw new axios.CanceledError("Account changed");
+    if (token) config.headers.Authorization = `Bearer ${token}`;
+    config.sessionGeneration = getSessionGeneration();
+  }
+  return config;
+});
+
+function staleResponse(config) {
+  return config?.privateRequest && !isCurrentSession(config.sessionGeneration);
+}
+
+api.interceptors.response.use((response) => {
+  if (staleResponse(response.config)) throw new axios.CanceledError("Account changed");
+  return response;
+}, (error) => {
+  if (staleResponse(error.config)) return Promise.reject(new axios.CanceledError("Account changed"));
+  return Promise.reject(error);
+});
 
 export function apiErrorHandler(error, toast) {
+  if (axios.isCancel(error)) return;
   if (error.response?.status === 401) {
     const redirectPath = router.currentRoute.value.fullPath;
+    clearStoredToken();
     router.push({
       name: "login",
       query: { [constants.params.redirect]: redirectPath },
@@ -36,7 +50,9 @@ export function apiErrorHandler(error, toast) {
     console.error(error);
     toast.add(
       getToastOptions(
-        "Unknown error communicating with the server. Please try again.",
+        typeof error.response?.data?.detail === "string"
+          ? error.response.data.detail
+          : "Unable to complete the request. Please try again.",
         "Unknown Error",
         "error",
       ),
@@ -52,7 +68,8 @@ export async function getConfig() {
 export async function getToken(username, password, totp) {
   const response = await api.post("api/token", {
     username: username,
-    password: totp ? password + totp : password,
+    password,
+    totp: totp || "",
   });
   return response.data.access_token;
 }
@@ -87,10 +104,11 @@ export async function getNote(title) {
   return new Note(response.data);
 }
 
-export async function updateNote(title, newTitle, newContent) {
+export async function updateNote(title, newTitle, newContent, revision) {
   const response = await api.patch(`api/notes/${encodeURIComponent(title)}`, {
     newTitle: newTitle,
     newContent: newContent,
+    revision,
   });
   return new Note(response.data);
 }
@@ -152,13 +170,16 @@ export async function listEncryptedNotes() {
   return response.data;
 }
 
-export async function fetchEncryptedNote(noteId, slug = null) {
-  const path = slug
+export async function fetchEncryptedNote(noteId, slug = null, sharedId = null) {
+  const path = sharedId
+    ? "api/shared-notes/" + encodeURIComponent(sharedId) + "/encrypted"
+    : slug
     ? "api/public/encrypted-notes/" + encodeURIComponent(slug)
     : "api/encrypted-notes/" + encodeURIComponent(noteId);
   const response = await api.get(path, { responseType: "text" });
   return {
     ciphertext: response.data,
+    catalogId: response.headers["x-catalog-id"] || sharedId,
     noteId: response.headers["x-note-id"] || noteId,
     revision: response.headers["x-revision"],
     permission: response.headers["x-edit-permission"] || "edit",
@@ -246,4 +267,71 @@ export async function deletePasskey(id, password, totp) {
   await api.delete("api/passkeys/" + encodeURIComponent(id), {
     data: { password, totp },
   });
+}
+
+export async function getCurrentUser() {
+  return (await api.get("api/me")).data;
+}
+
+export async function changePassword(currentPassword, newPassword, totp) {
+  return (await api.post("api/me/password", { currentPassword, newPassword, totp })).data;
+}
+
+export async function setupTotp(password, totp) {
+  return (await api.post("api/me/totp/setup", { password, totp })).data;
+}
+
+export async function confirmTotp(code) {
+  return (await api.post("api/me/totp/confirm", { code })).data;
+}
+
+export async function removeTotp(password, totp) {
+  return (await api.delete("api/me/totp", { data: { password, totp } })).data;
+}
+
+export async function getUsers() {
+  return (await api.get("api/admin/users")).data;
+}
+
+export async function createUser(username, role) {
+  return (await api.post("api/admin/users", { username, role })).data;
+}
+
+export async function updateUser(id, changes) {
+  return (await api.patch("api/admin/users/" + encodeURIComponent(id), changes)).data;
+}
+
+export async function resetUserPassword(id, recover = false) {
+  return (await api.post("api/admin/users/" + encodeURIComponent(id) +
+    (recover ? "/recover" : "/reset-password"), {})).data;
+}
+
+export async function getShareRecipients(q = "") {
+  return (await api.get("api/share-recipients", { params: { q } })).data;
+}
+
+export async function getNoteShares(id) {
+  return (await api.get("api/note-shares/" + encodeURIComponent(id))).data;
+}
+
+export async function saveNoteShares(id, recipients) {
+  return (await api.put("api/note-shares/" + encodeURIComponent(id), { recipients })).data;
+}
+
+export async function getSharedNotes() {
+  return (await api.get("api/shared-notes")).data;
+}
+
+export async function getSharedNote(id) {
+  return (await api.get("api/shared-notes/" + encodeURIComponent(id))).data;
+}
+
+export async function updateSharedNote(id, newContent, revision) {
+  return (await api.patch("api/shared-notes/" + encodeURIComponent(id), { newContent, revision })).data;
+}
+
+export async function createSharedAttachment(id, file) {
+  const data = new FormData();
+  data.append("file", file);
+  return (await api.post("api/shared-notes/" + encodeURIComponent(id) + "/attachments", data)).data;
 }

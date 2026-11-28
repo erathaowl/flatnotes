@@ -2,14 +2,15 @@
 
 ## Deployment options
 
-flatnotes 6.6.0 ships with three deployment artifacts:
+The 7.0.0 release configuration defines three deployment artifacts. Obtain them
+from [Releases](https://github.com/erathaowl/flatnotes/releases) when published:
 
-- GHCR images `ghcr.io/erathaowl/flatnotes:v6.6.0` and `:latest`;
+- GHCR images `ghcr.io/erathaowl/flatnotes:v7.0.0` and `:latest`;
   `:master` tracks the development branch.
 - An installable Python 3.13 wheel,
-  `flatnotes-6.6.0-py3-none-any.whl`, including the FastAPI
+  `flatnotes-7.0.0-py3-none-any.whl`, including the FastAPI
   backend, compiled Vue frontend and `flatnotes` CLI.
-- `flatnotes-6.6.0.tar.gz`, an application archive with Python
+- `flatnotes-7.0.0.tar.gz`, an application archive with Python
   backend sources and compiled frontend files.
 
 A production deployment needs a writable data directory, application
@@ -19,9 +20,11 @@ authentication, controlled backups and HTTPS for mobile Web Crypto.
 
 The FastAPI entry point is `server/main.py`; shared storage and authentication
 live in `server/context.py`. Dedicated modules (`api_notes.py`,
-`api_publications.py`, `api_encrypted.py`, and `api_attachments.py`)
+`api_publications.py`, `api_encrypted.py`, `api_accounts.py`, `api_shared.py`
+and `api_attachments.py`)
 define routes without changing their public URLs. The one-time 6.3 expiration
-migration is isolated in `expiration_migration.py`.
+migration is isolated in `expiration_migration.py`; multiuser content migration
+lives in `migration.py`.
 
 Run the existing JavaScript and cryptography checks with `npm test` after
 `npm run build`. Backend tests use `python -m unittest discover -s tests -v`
@@ -31,7 +34,43 @@ sharing, and the encrypted-note unlock page. After the tests pass, the Docker
 image is built on every branch; branch builds have a seven-day GHCR retention
 policy, administered by the daily cleanup workflow on `master`.
 
-## Upgrading from 6.5.0 to 6.6.0
+## Upgrading an authenticated 6.x installation to 7.0.0
+
+Version 7.0.0 changes storage and authentication. Before the first start, stop
+the previous service and make a full backup of its data volume and deployment
+configuration. Save `FLATNOTES_SECRET_KEY` separately and retain the legacy TOTP
+configuration. Test the upgrade against a copy when possible.
+
+On first authenticated startup, the configured username/password initialize an
+administrator in `.flatnotes-users.db`. Existing notes and attachments move into
+`users/<administrator-id>/`. The migration preserves encrypted file IDs, existing
+passkey handles, active public URLs and effective TOTP enrollment. Old sessions
+must sign in again. Once initialized, changing `FLATNOTES_USERNAME`,
+`FLATNOTES_PASSWORD` or `FLATNOTES_TOTP_KEY` does not reset that account.
+
+Before moving content, startup creates `.flatnotes-backups/before-multiuser`
+with the legacy Markdown/encrypted files, attachment directory and original
+publication/passkey databases. SQLite backups use the database backup API.
+The `.flatnotes-migration.json` journal records checksums and completed moves;
+an interrupted migration resumes on the next start. Preserve both paths during
+recovery. If validation reports an unexpected file conflict, stop and inspect
+the journal and backups before changing either copy.
+
+This automatic backup covers the migration inputs. The full pre-upgrade volume
+and separately stored deployment secrets remain the rollback source. To
+**downgrade**, stop 7.0.0 and restore that volume together with the older image or
+wheel. Replacing only the image leaves incompatible storage and account schemas.
+Avoid running two application versions against the same directory.
+
+After startup, verify the administrator login, old TOTP/passkey login, known
+notes and existing public links. Create additional users through **Manage users**.
+`none` and `read_only` startup is rejected for an initialized multiuser volume;
+those modes remain available for separate, fresh anonymous installations.
+
+See [Multiuser and Internal Sharing](Multiuser-and-Internal-Sharing.md) for account
+administration and recovery.
+
+## Earlier upgrade: 6.5.0 to 6.6.0
 
 Passkey authentication is optional and disabled by default. Existing notes, publication settings and password/TOTP authentication remain compatible. Enable WebAuthn only with a configured external origin and RP ID. Preserve the new passkey database when backing up an enabled instance. See [Passkey Authentication](Passkey-Authentication.md).
 
@@ -58,29 +97,42 @@ expiration and the Share dialog on mobile Safari.
 
 ```text
 /data/
-  Meeting Notes.md            # Plaintext note, searchable by Whoosh
-  a1b2...32-hex...ff.md.enc   # Protected note: ciphertext envelope
-  attachments/                # Ordinary-note attachments
-  .flatnotes/                 # Regenerable Whoosh search index
-  .flatnotes-publications.db  # SQLite publication settings
+  users/
+    <immutable-user-id>/
+      Meeting Notes.md             # Plaintext note
+      a1b2...32-hex...ff.md.enc      # Protected ciphertext envelope
+      attachments/                  # This owner's ordinary attachments
+      .flatnotes/                   # Regenerable private search index
+  .flatnotes-users.db               # Accounts, note catalog and internal grants
+  .flatnotes-publications.db        # Public links and reserved slugs
+  .flatnotes-passkeys.db            # Credential public keys when enabled
+  .flatnotes-migration.json         # Upgrade journal
+  .flatnotes-backups/before-multiuser/
 ```
 
 An encrypted note can contain embedded encrypted attachments within
 its `.md.enc` envelope. This does not create a second plaintext
 attachment directory for that protected note.
 
-The SQLite database is **not** an encryption-key store. It contains
-public sharing state and permitted attachment names, including
-encrypted-note publication slugs and permissions.
+The publication database contains public sharing state and permitted attachment
+names. The account database contains password hashes and encrypted TOTP secrets,
+alongside note ownership and internal grants. TOTP encryption derives its key
+from `FLATNOTES_SECRET_KEY`; preserve the database and secret together. Protected
+note passwords and decryption keys are absent from these databases.
+
+Anonymous installations keep notes and attachments directly in `/data/`.
+An old root `.flatnotes/` index can remain after migration; it is regenerable and
+may contain historical plaintext. Handle old indexes and migration backups with
+the same care as the original notes.
 
 ## Before upgrading
 
 1. Record the currently deployed image digest or wheel version.
-2. Back up the entire persistent data directory, especially `*.md`,
-   `*.md.enc`, `attachments/` and `.flatnotes-publications.db`.
-3. Preserve `FLATNOTES_SECRET_KEY` for account JWT compatibility,
-   `FLATNOTES_TOTP_KEY` for TOTP enrollment and the independent
-   passwords needed to decrypt protected notes.
+2. Stop the service and back up the entire persistent data directory, including
+   all user workspaces and SQLite databases.
+3. Preserve `FLATNOTES_SECRET_KEY` for sessions and encrypted TOTP secrets,
+   any legacy pre-upgrade TOTP configuration, and the independent passwords
+   needed to decrypt protected notes.
 4. Pull a specific versioned image, ideally testing against a copy
    of the data before upgrading the production instance.
 5. Verify login, ordinary-note search, protected-note unlocking,
@@ -97,7 +149,7 @@ docker compose up -d flatnotes
 docker compose logs --tail=100 flatnotes
 ```
 
-Use a pinned tag `v6.6.0` for reproducible deployments. The
+Use a pinned tag `v7.0.0` for reproducible deployments. The
 `:master` tag is for testing and changes with each successful
 development build.
 
@@ -123,7 +175,7 @@ restart the service:
 ```bash
 python3.13 -m venv .venv
 . .venv/bin/activate
-pip install --upgrade ./flatnotes-6.6.0-py3-none-any.whl
+pip install --upgrade ./flatnotes-7.0.0-py3-none-any.whl
 flatnotes --host 127.0.0.1 --port 8080
 ```
 
@@ -139,14 +191,17 @@ filesystem snapshot with appropriate database consistency.
 
 Back up:
 
-- Ordinary Markdown files and all `.md.enc` encrypted notes.
-- The full `attachments/` directory for ordinary notes.
-- `.flatnotes-publications.db` with a SQLite-consistent method.
+- The entire `users/` tree, including Markdown, `.md.enc` files and each owner's
+  `attachments/` directory; include legacy root content where present.
+- `.flatnotes-users.db`, `.flatnotes-publications.db` and `.flatnotes-passkeys.db`
+  with a SQLite-consistent method.
+- The migration journal and automatic backup until the upgrade is verified.
 - The deployment configuration and **separately secured** secrets.
 
-`.flatnotes/` contains a regenerable Whoosh index. You can omit it
+Each `.flatnotes/` contains a regenerable Whoosh index. You can omit these indexes
 from a stopped-instance backup and let the application regenerate it.
-Never confuse it with the persistent `.flatnotes-publications.db`.
+Preserve the persistent SQLite databases. Restoring an older account database
+can restore revoked grants, credentials or sessions; review access after restore.
 
 Restore into a writable `FLATNOTES_PATH` with permissions matching
 `PUID`/`PGID`, start the application and verify both a known
@@ -164,9 +219,9 @@ is applied and any staged publication is attempted after saving.
 For an existing ordinary note, Protect can encrypt the current unsaved
 editor changes. The server verifies the original file's modification
 time, saves ciphertext, removes the existing plaintext file,
-revokes the old public link and updates the search index.
-An existing timed expiration is transferred without restarting its
-deadline. Conversion does not securely erase historical plaintext
+revokes the old public link and updates the search index. Its stable catalog ID
+survives and internal recipients retain read access. Choose new public settings
+after conversion when publication is still wanted. Conversion does not securely erase historical plaintext
 from browser drafts, backups or storage snapshots.
 
 Test on a disposable note before migrating confidential material.
@@ -175,7 +230,13 @@ Test on a disposable note before migrating confidential material.
 
 Expiration is stored with individual publications in `.flatnotes-publications.db`. Public links are checked immediately on access, and a background cleanup pass runs at startup and approximately every 60 seconds. Expired or consumed links are revoked. The original note is removed only when its publication has `auto_delete_note=1`.
 
-For ordinary Markdown, cleanup preserves attachments that remain referenced by other notes. For public single-view Markdown, it waits for the short-lived attachment session to expire before deleting the note. Encrypted attachments remain inside the encrypted file.
+For ordinary Markdown, cleanup preserves attachments that remain referenced by
+other notes in the same owner's workspace. For public single-view Markdown, it
+waits for the short-lived attachment session to expire before deleting the note.
+Encrypted attachments remain inside the encrypted file. Deletion checks the
+stored catalog identity under the workspace write lock; an expired job cannot
+delete a replacement note that reused the old title. Removing the original also
+removes its internal grants.
 
 ### Upgrading from 6.3.0
 
@@ -188,8 +249,10 @@ Manually unpublishing never triggers auto-deletion. Expiry and auto-deletion do 
 
 ## Monitoring and troubleshooting
 
-Use `docker compose logs` for application startup diagnostics.
-Never post live credentials or TOTP enrollment secrets from logs.
+Use `docker compose logs` for application startup diagnostics. Account and grant
+audit events contain identifiers and permissions, without note content or
+credentials. TOTP enrollment appears only in the authenticated account page.
+Avoid recording request bodies for password and enrollment endpoints.
 
 Relevant problems: [Troubleshooting](https://github.com/erathaowl/flatnotes/wiki/Troubleshooting).
 Implementation boundaries: [Security and Cryptography](https://github.com/erathaowl/flatnotes/wiki/Security-and-Cryptography).

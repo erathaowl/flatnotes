@@ -4,25 +4,31 @@
 
 <script setup>
 import Viewer from "@toast-ui/editor/dist/toastui-editor-viewer";
-import { onMounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 
 import baseOptions from "./baseOptions.js";
 import extendedAutolinks from "./extendedAutolinks.js";
+import { attachmentRenderer, scopeAttachmentLinks } from "../../attachmentLinks.js";
 
 const props = defineProps({
   initialValue: String,
+  noteId: String,
+  viewerId: String,
 });
 
 const viewerElement = ref();
+let viewer;
 
 onMounted(() => {
-  new Viewer({
+  viewer = new Viewer({
     ...baseOptions,
     extendedAutolinks,
     el: viewerElement.value,
-    initialValue: props.initialValue,
+    initialValue: scopeAttachmentLinks(props.initialValue, props.noteId, props.viewerId),
+    customHTMLRenderer: attachmentRenderer(baseOptions.customHTMLRenderer, props.noteId, props.viewerId),
   });
 });
+onUnmounted(() => { viewer?.destroy(); viewer = null; });
 </script>
 
 <style>

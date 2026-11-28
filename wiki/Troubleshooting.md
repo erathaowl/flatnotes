@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Use this checklist for flatnotes 6.6.0. Avoid sharing passwords,
+Use this checklist for flatnotes 7.0.0. Avoid sharing passwords,
 authenticated tokens, or decrypted note contents when reporting bugs.
 
 ## Refreshing `/encrypted` shows JSON 404
@@ -12,7 +12,7 @@ Since 6.4.0 the backend registers `/encrypted` as a page URL.
 If you still receive `{"detail":"Not Found"}`, verify that your
 container really runs the updated image and that the reverse proxy
 is forwarding the route to flatnotes, rather than to another app.
-`:master` and `:v6.6.0` are separate image tags.
+`:master` and `:v7.0.0` are separate image tags.
 
 ## Share dialog controls are not reachable on a phone
 
@@ -45,7 +45,7 @@ the encrypted payload. Check the password, the correct note link
 and the integrity of the backed-up `.md.enc` file.
 
 The server does not possess a recovery key. If the password is
-lost, an authenticated user can still delete the opaque note
+lost, its owner can still delete the opaque note
 from `/encrypted`, but cannot recover its contents.
 
 ## Protected note cannot be saved
@@ -67,7 +67,7 @@ protection password through its save API.
 ## Cannot protect an ordinary note
 
 - Select **Protect** from the ordinary editor. It works with a new draft and with an existing note, including unsaved edits. A new draft is encrypted without first saving a plaintext `.md` file on the server.
-- Ensure the feature flag allows encryption and the account can edit.
+- Ensure the feature flag allows encryption and you own the note.
 - Remove or embed plaintext external attachments; conversion blocks
   the recognized external attachment patterns.
 - The protection password must satisfy the browser's configured
@@ -81,7 +81,9 @@ successful conversion.
 
 For a new ordinary or encrypted note, the Share modal stages its access level, URL, expiration and auto-delete settings locally using **Apply**. Save the **note itself** to create the publication and start the timer. A publication failure leaves the note intact; reopen Share to retry.
 
-Existing notes apply Share changes when you click Save. The former standalone Expiration modal and expired-notes page have been removed.
+Existing notes apply Share changes when you click Save. Internal **People**
+sharing requires a saved note. The former standalone Expiration modal and
+expired-notes page have been removed.
 
 
 ## Public sharing stopped working
@@ -90,6 +92,9 @@ Check `FLATNOTES_SHARING_ENABLED`, the note's Share settings
 and its public slug. Revocation or slug changes invalidate the old
 link. For protected notes, the recipient also needs the encryption
 password delivered separately from the URL.
+Check whether the owner is enabled. Retired public slugs remain reserved; create
+a new URL to publish again after revocation or expiry. Internal sharing remains
+available when the public-sharing flag is disabled.
 
 A public editable Markdown link permits anonymous modification and should be
 handled as a bearer capability. Avoid predictable custom slugs
@@ -120,10 +125,61 @@ See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-No
 ## TOTP login fails
 
 Account TOTP is independent from protected-note passwords.
-Check `FLATNOTES_TOTP_KEY`, device time synchronization and that
-the current six-digit code is entered with the account password
-in the login UI. Startup logs include the TOTP enrollment key:
-restrict access to those logs.
+Check device time synchronization and enter a fresh six-digit code in the login
+form's TOTP field. A consumed code cannot be reused immediately. Enrollment lives
+in **Account security**; startup logs contain no enrollment secret or QR code.
+
+An upgrade preserves the legacy seed. Changing `FLATNOTES_TOTP_KEY` after account
+initialization does not reset it. Restore the matching `FLATNOTES_SECRET_KEY`
+when restoring the account database, because TOTP seed encryption depends on it.
+If factors are lost, ask an administrator to recover the account. A trusted
+server operator can recover an existing administrator with:
+
+```bash
+flatnotes --recover-admin admin
+```
+
+Use the deployment's existing data path and signing secret. Recovery issues a
+24-hour temporary password, revokes prior sessions and factors, and requires a
+password change plus any required TOTP enrollment.
+
+## Environment password changes have no effect
+
+`FLATNOTES_USERNAME` and `FLATNOTES_PASSWORD` are bootstrap-only settings in 7.0.0.
+Use **Account security** to change your password, or **Manage users** to issue a
+temporary password. Self-registration is unavailable. A temporary password must
+be replaced within 24 hours; an administrator can issue another if it expires.
+
+HTTP 403 during first login can indicate unfinished password change or required
+TOTP enrollment. Complete **Account security** before opening notes. HTTP 401
+after a reset or disable indicates the old session has been revoked.
+
+## Shared note or attachment returns 404
+
+Verify that the owner granted access to the current account and both accounts
+are enabled. Only the owner can rename, delete or reshare. The internal shared
+list uses **Menu → Shared with me**; the private `/n/{title}` URL always refers to
+the current user's own workspace.
+
+Private file URLs require the expected `viewer` ID. Reload the note after
+switching accounts; one browser profile supports one active account per
+application path. Recipients can retrieve only attachments approved for that
+note. Adding another private filename to Markdown does not grant file access.
+
+## Ordinary note save returns 409
+
+Someone saved a newer revision after your editor loaded. Preserve the local text,
+reload the note and apply your intended changes to the current version. API
+clients must send the last returned `revision` on owner and internal-editor
+PATCH requests. Omit `newContent` when only renaming a note.
+
+## Startup refuses anonymous mode after upgrade
+
+A multiuser volume cannot start with `FLATNOTES_AUTH_TYPE=none` or `read_only`.
+Restore the authenticated mode. To downgrade, stop the service and restore the
+coherent pre-upgrade volume together with the previous image. The migration
+journal supports retry after an interruption; do not delete it to bypass a
+reported file conflict. See [Operations and Backup](Operations-and-Backup.md).
 
 ## Finding documentation and reports
 

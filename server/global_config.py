@@ -182,6 +182,7 @@ class AuthType(str, Enum):
 
 class GlobalConfigResponseModel(CustomBaseModel):
     auth_type: AuthType
+    multiuser_enabled: bool = False
     passkey_enabled: bool = False
     encryption_enabled: bool = False
     sharing_enabled: bool = True

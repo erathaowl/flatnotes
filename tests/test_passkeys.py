@@ -257,6 +257,71 @@ class PasskeyTests(unittest.TestCase):
         with self.assertRaises(InvalidPasskey):
             alternate_origin.consume_challenge(data["challengeId"], "authentication")
 
+    def test_multiuser_owner_resolution_and_recovery(self):
+        from flatnotes.users import UserStore
+
+        users = UserStore(self.directory.name, "passkey-user-test-key")
+        owner = users.bootstrap("owner", "account-password")
+        other, _ = users.create("other")
+        other = users.change_password(other["id"], "other-password", other["token_version"])
+        original_handle = self.store.user_handle
+        self.enroll()
+        self.store = PasskeyStore(self.directory.name, "owner", self.store.rp_id,
+                                  self.store.origin, "flatnotes", users=users)
+        self.assertEqual(self.store.user_handle, original_handle)
+        self.assertEqual(len(self.store.list_credentials(owner)), 1)
+        self.assertEqual(self.store.list_credentials(other), [])
+        options = self.store.authentication_options()
+        result = self.store.authenticate(options["challengeId"], self.assertion(options["options"]))
+        self.assertEqual(result["id"], owner["id"])
+        self.assertFalse(self.store.delete(self.credential_id, other))
+        pending = self.store.authentication_options()
+        users.reset_password(owner["id"])
+        with self.assertRaises(InvalidPasskey):
+            self.store.authenticate(pending["challengeId"], self.assertion(pending["options"], count=2))
+        options = self.store.authentication_options()
+        result = self.store.authenticate(options["challengeId"], self.assertion(options["options"], count=2))
+        self.assertTrue(result["must_change_password"])
+        users.reset_password(owner["id"], recover=True)
+        options = self.store.authentication_options()
+        with self.assertRaises(InvalidPasskey):
+            self.store.authenticate(options["challengeId"], self.assertion(options["options"], count=3))
+
+    def test_multiuser_registration_is_bound_to_account_and_session_version(self):
+        from flatnotes.users import UserStore
+
+        users = UserStore(self.directory.name, "passkey-user-test-key")
+        owner = users.bootstrap("owner", "account-password")
+        other, _ = users.create("other")
+        self.store = PasskeyStore(self.directory.name, "owner", self.store.rp_id,
+                                  self.store.origin, "flatnotes", users=users)
+        registration = self.store.registration_options("session", other)
+        response = self.registration(registration["options"])
+        with self.assertRaises(InvalidPasskey):
+            self.store.register(registration["challengeId"], "session", "Wrong owner", response, owner)
+        self.store.register(registration["challengeId"], "session", "Other passkey", response, other)
+        self.assertEqual(self.store.list_credentials(owner), [])
+        self.assertEqual(len(self.store.list_credentials(other)), 1)
+        options = self.store.authentication_options()
+        result = self.store.authenticate(options["challengeId"], self.assertion(
+            options["options"], user_handle=self.store._identity(other)))
+        self.assertEqual(result["id"], other["id"])
+        pending_auth = self.store.authentication_options()
+        users.update(other["id"], enabled=False)
+        with self.assertRaises(InvalidPasskey):
+            self.store.authenticate(pending_auth["challengeId"], self.assertion(
+                pending_auth["options"], count=2, user_handle=self.store._identity(other)))
+        pending_auth = self.store.authentication_options()
+        other = users.update(other["id"], enabled=True)
+        with self.assertRaises(InvalidPasskey):
+            self.store.authenticate(pending_auth["challengeId"], self.assertion(
+                pending_auth["options"], count=2, user_handle=self.store._identity(other)))
+        pending = self.store.registration_options("session", other)
+        users.reset_password(other["id"])
+        with self.assertRaises(InvalidPasskey):
+            self.store.register(pending["challengeId"], "session", "Old session",
+                                self.registration(pending["options"]), other)
+
     def test_shared_rate_limit(self):
         self.store.CLIENT_LIMIT = 2
         with patch("flatnotes.auth.passkeys.time.time", return_value=1000):

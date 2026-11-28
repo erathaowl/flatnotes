@@ -12,7 +12,7 @@
       :hide-logo="!showNavBarLogo"
       @toggleSearchModal="toggleSearchModal"
     />
-    <RouterView />
+    <RouterView :key="globalStore.sessionEpoch" />
   </LoadingIndicator>
 </template>
 
@@ -20,7 +20,7 @@
 import Mousetrap from "mousetrap";
 import "mousetrap/plugins/global-bind/mousetrap-global-bind";
 import { useToast } from "primevue/usetoast";
-import { computed, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { RouterView, useRoute } from "vue-router";
 
 import { apiErrorHandler, getConfig } from "./api.js";
@@ -82,6 +82,15 @@ getConfig()
     apiErrorHandler(error, toast);
     loadingIndicator.value.setFailed();
   });
+
+function sessionChanged(event) {
+  globalStore.resetAccount();
+  isSearchModalVisible.value = false;
+  if (event.detail.external && !route.meta.public) router.replace({ name: "login" });
+}
+
+onMounted(() => window.addEventListener("flatnotes-session-changed", sessionChanged));
+onUnmounted(() => window.removeEventListener("flatnotes-session-changed", sessionChanged));
 
 const showNavBar = computed(() => {
   return route.name !== "login" && route.name !== "publicNote";

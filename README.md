@@ -7,7 +7,7 @@
 
 # flatnotes
 
-A lightweight, self-hosted Markdown note-taking application with search, tags, configurable branding, and selective note sharing. Ordinary notes are portable `.md` files; protected notes are encrypted `.md.enc` envelopes whose encryption and decryption occur exclusively in the browser. Whoosh indexes ordinary notes; SQLite stores publication metadata.
+A lightweight, self-hosted Markdown note-taking application with search, tags, configurable branding, and selective note sharing. Ordinary notes are portable `.md` files; protected notes are encrypted `.md.enc` envelopes whose encryption and decryption occur exclusively in the browser. Whoosh indexes each account's ordinary notes; SQLite stores accounts, stable note identities, internal grants and public-link metadata.
 
 [Documentazione in italiano](readme-it.md) · [Full documentation](wiki/Home.md) · [Container images](https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes) · [Releases](https://github.com/erathaowl/flatnotes/releases)
 
@@ -16,6 +16,8 @@ A lightweight, self-hosted Markdown note-taking application with search, tags, c
 - Responsive Vue interface with Markdown and WYSIWYG editing, light/dark themes, and full-text search.
 - Tags, wiki-style links (`[[Note Title]]`), image attachments, and configurable quick-access notes.
 - Authentication modes: `none`, `read_only`, `password`, and `totp`, with optional WebAuthn passkeys in password and TOTP modes.
+- Administrator-created accounts with private workspaces, revocable sessions and account-specific MFA.
+- Internal sharing with one or more users, read/edit permissions for Markdown and read access for encrypted notes.
 - **Per-note publication** with read-only links for protected notes and optional anonymous editing for ordinary Markdown notes. Ordinary notes support random, title-derived, or custom URLs; protected notes support random or custom URLs to keep their titles encrypted.
 - Protected notes with Argon2id + AES-256-GCM, unlock in the browser, encrypted attachments and no decryption password sent to FastAPI.
 - Configurable password length and character categories for newly protected notes; permanent deletion by an authenticated user even if the note password is lost.
@@ -31,6 +33,7 @@ A lightweight, self-hosted Markdown note-taking application with search, tags, c
 | Configure all environment variables | [Environment Variables](wiki/Environment-Variables.md) |
 | Create/edit ordinary and protected notes | [Notes and Editor](wiki/Notes-and-Editor.md) |
 | Understand encryption and limitations | [Encrypted Notes](wiki/Encrypted-Notes.md) and [Security and Cryptography](wiki/Security-and-Cryptography.md) |
+| Manage users and share internally | [Multiuser and Internal Sharing](wiki/Multiuser-and-Internal-Sharing.md) |
 | Publish notes and revoke links | [Publishing Notes](wiki/Publishing-Notes.md) |
 | Backup, migrate or troubleshoot | [Operations and Backup](wiki/Operations-and-Backup.md), [Troubleshooting](wiki/Troubleshooting.md) |
 | Integrate through API | [API Reference](wiki/API-Reference.md) |
@@ -41,13 +44,14 @@ Release assets include a standalone Python wheel containing the FastAPI backend,
 the complete compiled Vue frontend, and the `flatnotes` command-line launcher.
 The target machine needs **Python 3.13**, but **does not need Node.js**.
 
-Download `flatnotes-6.6.0-py3-none-any.whl` from the
-[GitHub Release](https://github.com/erathaowl/flatnotes/releases/tag/v6.6.0), then run:
+The installation examples target **7.0.0**. Obtain the matching
+`flatnotes-7.0.0-py3-none-any.whl` from [Releases](https://github.com/erathaowl/flatnotes/releases)
+when published, then run:
 
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
-pip install flatnotes-6.6.0-py3-none-any.whl
+pip install flatnotes-7.0.0-py3-none-any.whl
 
 mkdir -p ./data
 export FLATNOTES_PATH="$(pwd)/data"
@@ -80,7 +84,7 @@ Create a `compose.yaml` file:
 ```yaml
 services:
   flatnotes:
-    image: ghcr.io/erathaowl/flatnotes:v6.6.0
+    image: ghcr.io/erathaowl/flatnotes:v7.0.0
     container_name: flatnotes
     ports:
       - "8080:8080"
@@ -106,9 +110,40 @@ Set `FLATNOTES_PASSWORD` and `FLATNOTES_SECRET_KEY` in a local `.env` file, usin
 docker compose up -d
 ```
 
-Open `http://localhost:8080`. Data and publication settings persist in the `./data` directory. The example pins the `v6.6.0` release. Use `:latest` for the latest published release or `:master` only when testing the latest commits on the primary branch.
+Open `http://localhost:8080`. Data and publication settings persist in the `./data` directory. The example targets the `v7.0.0` release tag. Use `:latest` for the latest published release or `:master` only when testing the latest commits on the primary branch.
 
 See [Docker and Releases](wiki/Docker-and-Releases.md) and [Environment Variables](wiki/Environment-Variables.md) for a complete configuration reference.
+
+## Accounts and internal sharing
+
+In authenticated modes, the first start creates the administrator from the
+configured username and password. Open **Menu → Manage users** to add accounts;
+each receives a temporary password valid for 24 hours and completes setup in
+**Account security**. Account passwords require at least 12 characters.
+There is no self-registration. Changing bootstrap credentials in the environment
+after initialization does not change database-backed accounts.
+
+Save a note, open **Share**, and use **People** to grant read or edit access to
+existing users. Recipients find it in **Shared with me**. Encrypted shares are
+read-only and still require the note password, delivered separately by the owner.
+The owner controls renaming, deletion and further sharing. Internal sharing works
+when public links are disabled. Saving a stale ordinary-note revision returns a
+conflict and preserves the editor's unsaved changes.
+
+Disabling an account suspends its sessions and owned/received shares while
+retaining data. Administrators can reset passwords or recover lost authentication
+factors. The server-side recovery command is `flatnotes --recover-admin admin`.
+Administrators do not automatically receive reading access to other users' notes.
+
+See [Multiuser and Internal Sharing](wiki/Multiuser-and-Internal-Sharing.md) for
+permissions, browser account switching, encrypted-note limits and recovery.
+
+**Upgrade to 7.0.0:** stop the service and back up the complete data volume and
+server secret. Startup migrates existing authenticated data to the initial
+administrator, creates `.flatnotes-backups/before-multiuser`, and records progress
+in `.flatnotes-migration.json`. Previous sessions must sign in again. Downgrading
+requires the old volume backup and previous application version. Anonymous modes
+refuse an already migrated multiuser volume.
 
 ## Protected notes (browser-only encryption)
 
@@ -132,7 +167,7 @@ Requirements are displayed and checked **in the browser**, without transmitting
 the protection password to the server. Existing encrypted notes continue to
 unlock with their original passwords even after these settings are changed.
 A protected note can be deleted from the **Protected Notes** list without
-knowing its password, after confirmation. This requires regular account access.
+knowing its password, after confirmation. This requires the owner's account access.
 
 ### How to use protected notes
 
@@ -144,7 +179,7 @@ knowing its password, after confirmation. This requires regular account access.
 
 To encrypt a note, choose **Protect** from the ordinary editor's toolbar. You can protect a **new unsaved note**, an already saved note, or the current **unsaved changes** while Edit is enabled. The browser encrypts the current title and Markdown without uploading a temporary plaintext copy. For an existing note, the conversion replaces the active `.md` file and revokes its former publication; for a new draft, only an encrypted `.md.enc` file is created. Remove or embed external attachment references before protecting a note. Existing plaintext sources may remain in backups or deleted disk blocks.
 
-The **Protected Notes** list shows only opaque IDs. Its red delete icon can permanently remove a note even when its protection password is forgotten, provided the user has application write permission. Password recovery, password rotation and automatic removal of protection are not implemented.
+The **Protected Notes** list shows only opaque IDs. Its red delete icon lets the owner permanently remove a note even when its protection password is forgotten. Password recovery, password rotation and automatic removal of protection are not implemented.
 
 The supported URL scheme is:
 
@@ -152,7 +187,7 @@ The supported URL scheme is:
 - `/p/{slug}`: published note, optionally encrypted and unlocked in-browser.
 - `/e/{id}`: protected note, addressed by a random opaque identifier.
 
-Protected files are stored as `/data/{id}.md.enc` and do not enter
+In authenticated mode, protected files are stored as `/data/users/<user-id>/{id}.md.enc` and do not enter
 the server-side search index. Their titles and tags are encrypted, so the
 protected notes list shows opaque identifiers until the browser unlocks them.
 Passwords are entered only in a browser form, **never in URL query strings
@@ -168,7 +203,7 @@ intentionally unsupported.
 
 Set `FLATNOTES_SHARING_ENABLED=false` to disable publication controls
 and all public publication APIs while retaining publication metadata.
-This flag defaults to `true`. Encryption defaults to `false`; existing
+Internal account sharing remains available. This flag defaults to `true`. Encryption defaults to `false`; existing
 encrypted notes remain readable even when new encryption is disabled.
 
 **Security considerations:** Use HTTPS, a trusted instance, strong unique
@@ -193,7 +228,7 @@ The checkbox **Automatically delete this note when the share expires** is unchec
 
 There is no expiration master switch or default environment variable. New shares use `expiration: none` and `autoDeleteNote: false`. A private note is always accessible to its owner and remains searchable. Private access never consumes a public single-view link.
 
-For encrypted one-view shares, successful browser-only decryption is followed by a distinct HMAC unlock proof; only the first server claim succeeds. Already downloaded ciphertext can still be retained and decrypted offline. Expired links are rejected immediately; the cleanup worker later removes the publication and optionally deletes the original. Editing the note does not restart the timer. Renewing an expired link requires a new URL while its expired publication record exists. After cleanup removes that record, its former slug can be reused; see the known limitation in [Publishing Notes](wiki/Publishing-Notes.md).
+For encrypted one-view shares, successful browser-only decryption is followed by a distinct HMAC unlock proof; only the first server claim succeeds. Already downloaded ciphertext can still be retained and decrypted offline. Expired links are rejected immediately; the cleanup worker later removes the publication and optionally deletes the original. Editing the note does not restart the timer. Renewing an expired link requires a new URL. Active and retired slugs remain reserved, so previously distributed URLs cannot be assigned to another publication. Slugs removed before the upgrade cannot be reconstructed; see [Publishing Notes](wiki/Publishing-Notes.md).
 
 **Upgrading from 6.3.0:** active expiration policies on published notes migrate to the corresponding links, retaining deadlines and legacy auto-deletion behavior. Active policies on private notes are removed while preserving the notes. Back up the SQLite publication database before upgrading.
 
@@ -238,19 +273,33 @@ See [Custom Branding](wiki/Custom-Branding.md).
 
 ## TOTP authentication
 
-Change `FLATNOTES_AUTH_TYPE` to `totp` and add `FLATNOTES_TOTP_KEY` with a random, persistent secret. Restart the container and inspect `docker compose logs flatnotes`: the startup output includes a QR code and a manual enrollment secret for your authenticator app. Login requires username, password, and the current six-digit code. Treat the startup logs as sensitive.
+Set `FLATNOTES_AUTH_TYPE=totp` to require an authenticator app for password
+sign-in. Complete enrollment in **Menu → Account security**, where the account
+secret and authenticator-app link are shown after fresh authentication. Startup
+logs contain no enrollment QR or secret. Existing `FLATNOTES_TOTP_KEY` enrollment
+is preserved when upgrading; subsequent setup and recovery use account data.
 
-The default JWT session lifetime is 30 days, configurable with `FLATNOTES_SESSION_EXPIRY_DAYS`. See [Environment Variables](wiki/Environment-Variables.md#totp-setup).
+The default JWT lifetime is 30 days, configurable with
+`FLATNOTES_SESSION_EXPIRY_DAYS`. Password and role changes or account disabling
+invalidate older sessions. See [Environment Variables](wiki/Environment-Variables.md#totp-setup).
 
 ## Data and backups
 
-- `/data/*.md`: ordinary notes, portable to other Markdown editors.
-- `/data/*.md.enc`: protected ciphertext notes, requiring their individual passwords.
-- `/data/attachments/`: uploaded images and other attachments.
-- `/data/.flatnotes/`: regenerable Whoosh search index.
-- `/data/.flatnotes-publications.db`: persistent SQLite publication settings and public attachment permissions.
+Authenticated installations store:
 
-Back up ordinary notes, encrypted envelopes, attachments, and the SQLite database. For a running container, use a SQLite-consistent backup (or stop the container before copying SQLite files). Removing the Whoosh index is safe while the application is stopped; keep the publication database.
+- `/data/users/<user-id>/*.md`: ordinary notes.
+- `/data/users/<user-id>/*.md.enc`: protected ciphertext envelopes.
+- `/data/users/<user-id>/attachments/`: that owner's ordinary attachments.
+- `/data/users/<user-id>/.flatnotes/`: regenerable private Whoosh index.
+- `/data/.flatnotes-users.db`: accounts, encrypted TOTP seeds, note catalog and internal grants.
+- `/data/.flatnotes-publications.db`: public links, reserved slugs and public attachment permissions.
+- `/data/.flatnotes-passkeys.db`: registered credential public keys and metadata when enabled.
+
+Back up the whole data volume while stopped, plus `FLATNOTES_SECRET_KEY` in a
+separately secured location. The server secret both signs sessions and derives
+the key protecting stored TOTP seeds. Preserve individual note passwords as well.
+Anonymous installations keep the original single-workspace layout. See
+[Operations and Backup](wiki/Operations-and-Backup.md).
 
 ## Builds and releases
 

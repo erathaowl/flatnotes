@@ -1,11 +1,11 @@
 """Private attachment endpoints."""
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, UploadFile
 
 from flatnotes import api_messages
 from flatnotes.attachments.models import AttachmentCreateResponse
 from flatnotes.global_config import AuthType
-from flatnotes.context import global_config, auth_deps, attachment_storage
+from flatnotes.context import global_config, get_workspace, get_current_user
 
 router = APIRouter()
 
@@ -13,19 +13,22 @@ router = APIRouter()
 # Get Attachment
 @router.get(
     "/api/attachments/{filename}",
-    dependencies=auth_deps,
 )
 # Include a secondary route used to create relative URLs that can be used
 # outside the context of flatnotes (e.g. "/attachments/image.jpg").
 @router.get(
     "/attachments/{filename}",
-    dependencies=auth_deps,
     include_in_schema=False,
 )
-def get_attachment(filename: str):
+def get_attachment(filename: str, viewer: str | None = None, workspace=Depends(get_workspace),
+                   user=Depends(get_current_user)):
     """Download an attachment."""
     try:
-        return attachment_storage.get(filename)
+        if user and viewer != user["id"]:
+            raise HTTPException(403, "Attachment viewer does not match the current account")
+        result = workspace.attachments.get(filename)
+        result.headers["Cache-Control"] = "private, no-store"
+        return result
     except ValueError:
         raise HTTPException(
             status_code=400,
@@ -42,13 +45,12 @@ if global_config.auth_type != AuthType.READ_ONLY:
     # Create Attachment
     @router.post(
         "/api/attachments",
-        dependencies=auth_deps,
         response_model=AttachmentCreateResponse,
     )
-    def post_attachment(file: UploadFile):
+    def post_attachment(file: UploadFile, workspace=Depends(get_workspace)):
         """Upload an attachment."""
         try:
-            return attachment_storage.create(file)
+            return workspace.attachments.create(file)
         except ValueError:
             raise HTTPException(
                 status_code=400,

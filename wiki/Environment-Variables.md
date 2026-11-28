@@ -6,7 +6,7 @@ This is the configuration reference for [erathaowl/flatnotes](https://github.com
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `FLATNOTES_PATH` | `/data` in Docker | Directory containing Markdown notes and attachments; required outside Docker |
+| `FLATNOTES_PATH` | `/data` in Docker | Persistent directory for workspaces, account databases and attachments; required outside Docker |
 | `FLATNOTES_PATH_PREFIX` | empty | Serve the app at a subpath, e.g. `/flatnotes` (leading slash, no trailing slash) |
 | `FLATNOTES_HOST` | `0.0.0.0` in Docker | Listening address inside the container |
 | `FLATNOTES_PORT` | `8080` in Docker | Listening port inside the container |
@@ -14,22 +14,24 @@ This is the configuration reference for [erathaowl/flatnotes](https://github.com
 
 The configured directory must be writable. Ordinary notes are plaintext
 `.md` files, while protected notes use encrypted `.md.enc` envelopes.
-Ordinary attachments live in `attachments/`; `.flatnotes/` is the regenerable
-Whoosh index for ordinary notes. See [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup).
+In authenticated modes, each user's content, `attachments/` and regenerable
+`.flatnotes/` Whoosh index live under `users/<user-id>/`. Fresh anonymous modes
+retain the original flat layout. See [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup).
 
-Published note metadata is stored independently in `.flatnotes-publications.db`, under `FLATNOTES_PATH`. There is no separate database configuration variable. Preserve this SQLite database when backing up or migrating.
+The root directory holds `.flatnotes-users.db` for accounts and internal grants,
+`.flatnotes-publications.db` for public links, and `.flatnotes-passkeys.db` when
+passkeys are used. Preserve all of them when backing up or migrating.
 
 ## Authentication
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `FLATNOTES_AUTH_TYPE` | `password` | `none`, `read_only`, `password`, or `totp` |
-| `FLATNOTES_USERNAME` | required for password/TOTP | Login username |
-| `FLATNOTES_PASSWORD` | required for password/TOTP | Login password |
-| `FLATNOTES_SECRET_KEY` | required for password/TOTP | JWT signing secret; changing it invalidates existing sessions |
+| `FLATNOTES_USERNAME` | required for first authenticated initialization | Bootstrap administrator username; ignored for account updates after initialization |
+| `FLATNOTES_PASSWORD` | required for first authenticated initialization | Bootstrap administrator password; changing the environment does not reset existing accounts |
+| `FLATNOTES_SECRET_KEY` | required for password/TOTP | Persistent JWT signing secret; also derives the encryption key for stored TOTP secrets |
 | `FLATNOTES_SESSION_EXPIRY_DAYS` | `30` | JWT session lifetime in days |
-| `FLATNOTES_TOTP_KEY` | required for TOTP | Secret used for time-based one-time codes |
-
+| `FLATNOTES_TOTP_KEY` | unset | Optional legacy bootstrap TOTP seed; after initialization, enroll and recover each account through account management |
 | `FLATNOTES_PASSKEY_ENABLED` | `false` | Enable WebAuthn sign-in with password or TOTP mode |
 | `FLATNOTES_PASSKEY_RP_ID` | required when enabled | Exact external origin hostname |
 | `FLATNOTES_PASSKEY_ORIGIN` | required when enabled | Exact external HTTPS origin without path or trailing slash |
@@ -40,10 +42,15 @@ See [Passkey Authentication](Passkey-Authentication.md) for setup.
 
 - **`none`**: unrestricted anonymous reading and editing.
 - **`read_only`**: anonymous reading of all notes, with changes disabled.
-- **`password`**: username and password needed for private pages and APIs.
-- **`totp`**: adds a six-digit time-based code to password authentication.
+- **`password`**: administrator-managed accounts with private workspaces; each account can enable TOTP.
+- **`totp`**: requires TOTP enrollment for accounts before normal access.
 
 To expose *only individual published notes* without login, use `password` or `totp`, then enable public sharing on selected notes. The two anonymous global modes cannot enforce this isolation.
+
+An initialized multiuser volume refuses startup in `none` or `read_only` mode.
+There is no self-registration setting. Administrators create accounts through
+**Manage users**; temporary passwords expire after 24 hours and must be replaced.
+See [Multiuser and Internal Sharing](Multiuser-and-Internal-Sharing.md).
 
 ### Personal instance exposed through a reverse proxy
 
@@ -75,7 +82,8 @@ protecting against same-origin script injection remains important.
 
 ### TOTP setup
 
-Set the following variables, using unique, long secrets for the signing and TOTP keys:
+To require TOTP enrollment, use a persistent signing secret and bootstrap
+credentials for the first start:
 
 ```yaml
 environment:
@@ -83,27 +91,40 @@ environment:
   FLATNOTES_USERNAME: "admin"
   FLATNOTES_PASSWORD: "${FLATNOTES_PASSWORD}"
   FLATNOTES_SECRET_KEY: "${FLATNOTES_SECRET_KEY}"
-  FLATNOTES_TOTP_KEY: "${FLATNOTES_TOTP_KEY}"
   FLATNOTES_SESSION_EXPIRY_DAYS: "1"
 ```
 
-Generate each secret independently (e.g. `openssl rand -hex 32`), store the values securely, then restart:
+Generate a signing secret once (for example, `openssl rand -hex 32`), preserve it
+securely, and start the service:
 
 ```bash
 docker compose up -d
-docker compose logs flatnotes
 ```
 
-At startup, flatnotes prints a QR code and a manual key. Scan the QR code using an authenticator app. On login, enter the username, password, and current six-digit code in their separate fields.
+Sign in, open **Account security**, confirm the account password and start
+authenticator setup. The page displays a manual secret and an authenticator-app
+link. Confirm a fresh six-digit code to finish enrollment. Startup logs contain
+no QR code or enrollment secret. Required setup blocks note access until finished.
 
-**Important:** The container logs contain TOTP enrollment information. Restrict log access and preserve `FLATNOTES_TOTP_KEY` so enrolled authenticators remain valid. For direct API use, concatenate the current six-digit TOTP code to the password in the `/api/token` request.
+Upgrading an installation with `FLATNOTES_TOTP_KEY` preserves the effective
+legacy seed, so its existing authenticator continues to work. The optional
+environment seed is used only during initial account creation. Changing it later
+does not reset enrollment. The stored seed is encrypted with a key derived from
+`FLATNOTES_SECRET_KEY`; changing that signing secret makes existing TOTP secrets
+unreadable as well as invalidating sessions. Preserve the database and secret
+together. Use administrator recovery or the trusted local recovery command when
+an account loses access to its factors.
+
+For direct API use, `/api/token` accepts separate `username`, `password` and
+`totp` fields. Appending the six-digit code to the password remains supported for
+legacy clients.
 
 ## Encryption and sharing feature switches
 
 | Variable | Default | Behavior |
 | --- | --- | --- |
 | `FLATNOTES_ENCRYPTION_ENABLED` | `false` | Enable creation and protection of notes. Already encrypted notes remain readable when disabled. |
-| `FLATNOTES_SHARING_ENABLED` | `true` | Enable the Share dialog and public endpoints. Disabling it suspends all public links without deleting their metadata. |
+| `FLATNOTES_SHARING_ENABLED` | `true` | Enable public-link controls and endpoints. Disabling it preserves metadata and leaves internal sharing available. |
 
 ### Protected-note password policy
 
@@ -132,7 +153,7 @@ Both parameters are exposed by `/api/config` so the browser can enforce
 them when creating a protected note or encrypting an existing Markdown
 note. The protection password itself remains in the browser. Existing
 encrypted notes can always be unlocked with their previous password.
-Account-authenticated users can delete an encrypted note without
+The owner can delete an encrypted note without
 unlocking it.
 
 Normal notes are stored as `.md` files. Protected notes use opaque
@@ -146,7 +167,9 @@ See [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Note
 
 Expiration is configured **per publication** inside the **Share** dialog. There are no expiration-specific environment variables or global defaults. A new share starts with no expiration and automatic note deletion unchecked.
 
-The only global control is `FLATNOTES_SHARING_ENABLED`, which determines whether sharing is available at all. See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+The global control `FLATNOTES_SHARING_ENABLED` determines whether public
+publication is available. Internal grants have no expiration setting and remain
+independent of this flag. See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
 
 
 ## Quick access on the home page
@@ -187,15 +210,17 @@ publication is available (default `true`). Per-note **Share**
 settings choose `private`, `read` or `edit`; public links are
 read-only when first enabled. Disabling sharing suspends the
 public ordinary-note and encrypted-note API endpoints with HTTP 404
-and hides the Share controls. Existing SQLite publication records
+and hides the public-link controls. The **People** section remains available.
+Existing SQLite publication records
 are preserved for later re-enabling.
 
 Publication settings, link identifiers, and attachment permissions persist in `/data/.flatnotes-publications.db`. See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
 
 All environment variables are read at startup. Update your
 Compose or service configuration and restart the process to apply
-changes. Feature flags cannot be used to recover a forgotten
-encryption password.
+changes. Bootstrap account variables do not update initialized users. Account
+passwords and roles are changed through the application or recovery command.
+Feature flags cannot recover a forgotten encryption password.
 
 ## More information
 

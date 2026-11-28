@@ -47,8 +47,9 @@ def referenced_attachments(content: str) -> set[str]:
 
 
 class PublicationStore:
-    def __init__(self, data_path: str):
+    def __init__(self, data_path: str, owner_id: str = ""):
         self.path = Path(data_path) / ".flatnotes-publications.db"
+        self.owner_id = owner_id
         with self.connection() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(
@@ -79,6 +80,69 @@ class PublicationStore:
             )
         with self.connection(write=True) as db:
             ensure_columns(db)
+        self._upgrade_ownership()
+
+    def _upgrade_ownership(self):
+        """Preserve legacy rows while allowing equal titles in different workspaces."""
+        with self.connection() as db:
+            db.execute("PRAGMA foreign_keys=OFF")
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                for table, key in (("publications", "note_title"), ("encrypted_publications", "note_id")):
+                    columns = [row["name"] for row in db.execute(f"PRAGMA table_info({table})")]
+                    if "owner_id" in columns:
+                        continue
+                    definitions = []
+                    for row in db.execute(f"PRAGMA table_info({table})"):
+                        name = row["name"]
+                        definition = f'"{name}" {row["type"]}'
+                        if name == "id":
+                            definition += " PRIMARY KEY"
+                        if row["notnull"] or name == key:
+                            definition += " NOT NULL"
+                        if row["dflt_value"] is not None:
+                            definition += " DEFAULT " + str(row["dflt_value"])
+                        if name == "slug":
+                            definition += " UNIQUE COLLATE NOCASE"
+                        if name == "permission":
+                            definition += " CHECK(permission IN ('read','edit'))"
+                        if name == "slug_mode":
+                            definition += " CHECK(slug_mode IN ('random','title','custom'))"
+                        definitions.append(definition)
+                    definitions.extend(["owner_id TEXT NOT NULL DEFAULT ''", f"UNIQUE(owner_id, {key})"])
+                    db.execute(f"CREATE TABLE {table}_owned ({', '.join(definitions)})")
+                    names = ", ".join(columns)
+                    db.execute(f"INSERT INTO {table}_owned ({names}) SELECT {names} FROM {table}")
+                    db.execute(f"DROP TABLE {table}")
+                    db.execute(f"ALTER TABLE {table}_owned RENAME TO {table}")
+                for table in ("publications", "encrypted_publications"):
+                    columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+                    if "catalog_id" not in columns:
+                        db.execute(f"ALTER TABLE {table} ADD COLUMN catalog_id TEXT")
+                db.execute("CREATE TABLE IF NOT EXISTS reserved_slugs (slug TEXT PRIMARY KEY COLLATE NOCASE)")
+                db.execute("UPDATE encrypted_publications SET permission='read' WHERE permission='edit'")
+                for table in ("publications", "encrypted_publications"):
+                    db.execute(f"INSERT OR IGNORE INTO reserved_slugs SELECT slug FROM {table}")
+                db.execute("PRAGMA user_version=2")
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+
+    def for_owner(self, owner_id):
+        scoped = object.__new__(PublicationStore)
+        scoped.path = self.path
+        scoped.owner_id = owner_id
+        return scoped
+
+    @staticmethod
+    def reserve_slug(db, slug, current):
+        if current and current["slug"] == slug:
+            return
+        try:
+            db.execute("INSERT INTO reserved_slugs (slug) VALUES (?)", (slug,))
+        except sqlite3.IntegrityError as error:
+            raise SlugConflictError("Public URL is already used or retired.") from error
 
     @contextmanager
     def connection(self, write=False):
@@ -103,7 +167,7 @@ class PublicationStore:
             with self.connection() as connection:
                 return self.get_by_title(title, connection)
         row = db.execute(
-            "SELECT * FROM publications WHERE note_title = ?", (title,)
+            "SELECT * FROM publications WHERE note_title = ? AND owner_id=?", (title, self.owner_id)
         ).fetchone()
         return public_info(row) if row else None
 
@@ -117,9 +181,12 @@ class PublicationStore:
         return public_info(row) if row else None
 
     def set(self, title, slug_mode, permission, requested_slug, content,
-            expiration="none", auto_delete_note=False, view_verifier=None):
+            expiration="none", auto_delete_note=False, view_verifier=None, catalog_id=None):
         with self.connection(write=True) as db:
             current = self.get_by_title(title, db)
+            if current and catalog_id and current["catalog_id"] != catalog_id:
+                self.remove(title, db)
+                current = None
             expired = is_expired(current)
             if slug_mode == "random":
                 slug = (
@@ -143,6 +210,8 @@ class PublicationStore:
                     "Invalid slug. Use 1-80 lowercase letters, digits or hyphens."
                 )
 
+            self.reserve_slug(db, slug, current)
+
             if db.execute(
                 "SELECT 1 FROM encrypted_publications WHERE slug = ? COLLATE NOCASE",
                 (slug,),
@@ -160,9 +229,9 @@ class PublicationStore:
                 else:
                     publication_id = db.execute(
                         """INSERT INTO publications
-                           (note_title, slug, slug_mode, permission)
-                           VALUES (?, ?, ?, ?)""",
-                        (title, slug, slug_mode, permission),
+                           (note_title, slug, slug_mode, permission, owner_id, catalog_id)
+                           VALUES (?, ?, ?, ?, ?, ?)""",
+                        (title, slug, slug_mode, permission, self.owner_id, catalog_id),
                     ).lastrowid
             except sqlite3.IntegrityError as error:
                 raise SlugConflictError("Public URL is already in use.") from error
@@ -170,6 +239,7 @@ class PublicationStore:
             configure(
                 db, "plain", title, expiration, auto_delete_note,
                 view_verifier, current if current and slug == current["slug"] else None,
+                owner_id=self.owner_id,
             )
             # Only owner-controlled operations may expand the attachment allowlist.
             if not current:
@@ -200,9 +270,9 @@ class PublicationStore:
         db.execute(
             """UPDATE publications
                SET note_title=?, updated_at=CURRENT_TIMESTAMP
-               WHERE note_title=?""",
-            (new_title, old_title),
+               WHERE note_title=? AND owner_id=?""",
+            (new_title, old_title, self.owner_id),
         )
 
     def remove(self, title, db):
-        db.execute("DELETE FROM publications WHERE note_title=?", (title,))
+        db.execute("DELETE FROM publications WHERE note_title=? AND owner_id=?", (title, self.owner_id))

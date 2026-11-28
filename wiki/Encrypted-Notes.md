@@ -16,6 +16,8 @@ Encryption is disabled by default. Disabling it later prevents new encryption
 and protected-note updates but preserves the ability to unlock existing
 protected notes. Sharing defaults to enabled; disabling it immediately
 suspends public access without erasing publication settings.
+Internal sharing with selected accounts remains available when public sharing
+is disabled.
 
 ## Create, protect and unlock notes
 
@@ -34,6 +36,7 @@ encrypted file without ever creating a plaintext note on the server.
 For an existing note, the server checks the original file's
 modification time, writes ciphertext, removes the original `.md`
 file, revokes its old publication and updates the search index.
+The catalog ID stays stable and existing internal recipients receive read access.
 Before conversion, remove or embed external plaintext attachments.
 Any old backups or snapshots may still contain plaintext.
 
@@ -51,7 +54,7 @@ above the commands on mobile screens.
 **Delete without a password:** choose **Protected Notes** from the
 menu, locate the opaque ID on `/encrypted`, select its red
 Delete icon and confirm. The encrypted file and publication record
-are removed by the account-authorized operation. The encryption
+are removed by the owner's operation, along with internal grants. The encryption
 password is not needed to delete ciphertext.
 
 ## Public-link expiration and single-view encrypted sharing
@@ -61,6 +64,19 @@ Encrypted notes support public-link expiration through **Share**. Its Expiration
 For a single-view encrypted link, the browser first authenticates and decrypts ciphertext. Then it submits an independent unlock proof, derived from the note's key material, to the public claim endpoint. SQLite grants only the first successful public claim. Private unlocking via `/e/{id}` does not consume a view.
 
 The server never receives plaintext, the protection password or the data key. A downloaded encrypted file may be retained and decrypted offline by a recipient who knows the password.
+
+## Internal encrypted sharing
+
+The owner can save the note, open **Share → People**, and select existing users.
+Encrypted notes allow **Read** grants only. Recipients open **Shared with me**,
+select the generic **Encrypted note** entry and enter the note password in the
+browser. Its title remains encrypted until unlock. Communicate the password
+separately; an account grant does not provide a decryption key.
+
+Recipients cannot change ciphertext, protection, recipients or public links.
+Revoking their grant blocks later downloads, while downloaded ciphertext and a
+known password remain usable offline. Disabling either account suspends access.
+See [Multiuser and Internal Sharing](Multiuser-and-Internal-Sharing.md).
 
 ### Shared editor and pre-save sharing
 
@@ -83,7 +99,7 @@ The server sends the settings through `/api/config` without receiving
 the user's protection password. Existing encrypted notes remain
 unlockable after a policy change.
 
-An authenticated user can permanently delete a protected note from the
+Its owner can permanently delete a protected note from the
 `/encrypted` list without its encryption password. The confirmation
 dialog warns that deleted ciphertext cannot be recovered.
 
@@ -94,6 +110,7 @@ dialog warns that deleted ciphertext cannot be recovered.
 | Normal Markdown note | `/n/{title}` |
 | Publicly shared note | `/p/{slug}` |
 | Encrypted protected note | `/e/{id}` |
+| Internally shared note | `/shared/{catalogId}` |
 
 The legacy `/note/{title}` route redirects in the browser to `/n/{title}`.
 Protected note identifiers are randomly generated opaque 128-bit values.
@@ -116,7 +133,8 @@ request.
   note ID and file-format version.
 
 The envelope is a versioned JSON serialization of ciphertext and the
-cryptographic header, stored in `/data/{id}.md.enc`. The header contains
+cryptographic header, stored in `/data/users/<user-id>/{id}.md.enc` for
+authenticated installations. The header contains
 KDF parameters, salt, nonces and wrapped key; the encrypted payload contains
 the title and Markdown content. The server does not inspect the encrypted
 payload and does not derive keys or decrypt it.
@@ -184,6 +202,7 @@ it would disclose title information to the server.
 
 Publication settings survive disabling the sharing feature flag.
 Anonymous public routes return HTTP 404 while sharing is disabled.
+Existing internal recipients retain their authenticated read access.
 
 ## Threat model and limitations
 
@@ -207,7 +226,7 @@ localStorage or sessionStorage.
 
 - **Password recovery:** not available. Deleting a note without its
   password is possible, but decrypting it is not.
-- **Change password:** not implemented in 6.6.0.
+- **Change password:** not implemented in 7.0.0.
 - **Remove protection:** not implemented; exporting unlocked Markdown
   produces a local plaintext copy instead.
 - **Password policy:** affects newly created protection passwords,
@@ -225,6 +244,11 @@ Authenticated endpoints include `GET /api/encrypted-notes`,
 `POST /api/encrypted-notes/protect/{title}/{id}`.
 GET returns ciphertext. PUT requires an `X-Revision` checksum for
 optimistic concurrency, or `*` when creating a new note.
+
+Owner responses expose the stable catalog identity as `X-Catalog-Id` or
+`catalogId`. Internal recipients use `GET /api/shared-notes/{catalogId}` for
+metadata and `GET /api/shared-notes/{catalogId}/encrypted` for ciphertext.
+`X-Note-Id` remains the cryptographic ID contained in the envelope.
 
 Encrypted publication management uses
 `/api/encrypted-notes/{id}/publication`.

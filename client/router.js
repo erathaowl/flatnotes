@@ -2,11 +2,11 @@ import * as constants from "./constants.js";
 
 import { createRouter, createWebHistory } from "vue-router";
 
-import { authCheck } from "./api.js";
+import { getConfig, getCurrentUser } from "./api.js";
 import { useGlobalStore } from "./globalStore.js";
 
 const router = createRouter({
-  history: createWebHistory(""),
+  history: createWebHistory(new URL(document.baseURI).pathname),
   routes: [
     {
       path: "/",
@@ -18,6 +18,28 @@ const router = createRouter({
       name: "login",
       component: () => import("./views/LogIn.vue"),
       props: (route) => ({ redirect: route.query[constants.params.redirect] }),
+    },
+    {
+      path: "/account",
+      name: "account",
+      component: () => import("./views/Account.vue"),
+    },
+    {
+      path: "/admin/users",
+      name: "users",
+      component: () => import("./views/Users.vue"),
+      meta: { admin: true },
+    },
+    {
+      path: "/shared",
+      name: "sharedNotes",
+      component: () => import("./views/SharedNotes.vue"),
+    },
+    {
+      path: "/shared/:id",
+      name: "sharedNote",
+      component: () => import("./views/SharedNote.vue"),
+      props: true,
     },
     {
       path: "/passkeys",
@@ -69,30 +91,32 @@ const router = createRouter({
   ],
 });
 
-// Check the user is authenticated on first navigation (unless going to login)
-let authChecked = false;
 router.beforeEach(async (to) => {
-  if (authChecked || to.name === "login" || to.meta.public) {
-    return;
-  }
+  if (to.name === "login" || to.meta.public) return;
+  const store = useGlobalStore();
   try {
-    await authCheck();
-    return;
-  } catch (error) {
-    if (error.response && error.response.status === 401) {
-      return {
-        name: "login",
-        query: { [constants.params.redirect]: to.fullPath },
-      };
+    if (!store.config.authType) store.config = await getConfig();
+    if (["none", "read_only"].includes(store.config.authType)) {
+      if (["users", "account", "sharedNotes", "sharedNote", "passkeys"].includes(to.name)) {
+        return { name: "home" };
+      }
+      return;
     }
-  } finally {
-    authChecked = true;
+    store.currentUser = await getCurrentUser();
+    if (store.currentUser.setupRequired && to.name !== "account") {
+      return { name: "account" };
+    }
+    if (to.meta.admin && store.currentUser.role !== "admin") return { name: "home" };
+  } catch (error) {
+    if (error.code === "ERR_CANCELED") return false;
+    store.currentUser = null;
+    return { name: "login", query: { [constants.params.redirect]: to.fullPath } };
   }
 });
 
 export function updatePageTitle(to) {
   let title = useGlobalStore().config.siteTitle || "flatnotes";
-  if (to.name === "publicNote") {
+  if (to.name === "publicNote" || to.name === "sharedNote") {
     title = "Shared Note - " + title;
   }
   if (to.name === "encryptedNote") {

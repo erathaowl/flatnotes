@@ -1,11 +1,14 @@
 """Private Markdown note endpoints."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from flatnotes import api_messages
 from flatnotes.global_config import AuthType
 from flatnotes.notes.models import Note, NoteCreate, NoteUpdate
-from flatnotes.context import global_config, auth_deps, note_storage, publication_store
+from flatnotes.context import (
+    global_config, get_current_user, get_workspace, get_publication_store, workspaces,
+)
+from flatnotes.workspaces import RevisionConflict
 
 router = APIRouter()
 
@@ -13,13 +16,17 @@ router = APIRouter()
 # Get Note
 @router.get(
     "/api/notes/{title}",
-    dependencies=auth_deps,
     response_model=Note,
 )
-def get_note(title: str):
+def get_note(title: str, response: Response, workspace=Depends(get_workspace), user=Depends(get_current_user)):
     """Return a private note; public-link expiration never affects owner access."""
     try:
-        return note_storage.get(title)
+        response.headers["Cache-Control"] = "private, no-store"
+        note = workspace.notes.get(title)
+        if workspaces:
+            item = workspaces.register(user["id"], "plain", title)
+            return workspaces.describe(item["id"], user)
+        return note
     except ValueError:
         raise HTTPException(400, api_messages.invalid_note_title)
     except FileNotFoundError:
@@ -31,13 +38,12 @@ if global_config.auth_type != AuthType.READ_ONLY:
     # Create Note
     @router.post(
         "/api/notes",
-        dependencies=auth_deps,
         response_model=Note,
     )
-    def post_note(note: NoteCreate):
+    def post_note(note: NoteCreate, workspace=Depends(get_workspace), user=Depends(get_current_user)):
         """Create an ordinary Markdown note without an expiration policy."""
         try:
-            return note_storage.create(note)
+            return workspaces.create_note(user, note) if workspaces else workspace.notes.create(note)
         except ValueError:
             raise HTTPException(400, api_messages.invalid_note_title)
         except FileExistsError:
@@ -46,22 +52,30 @@ if global_config.auth_type != AuthType.READ_ONLY:
     # Update Note
     @router.patch(
         "/api/notes/{title}",
-        dependencies=auth_deps,
         response_model=Note,
     )
-    def patch_note(title: str, data: NoteUpdate):
+    def patch_note(title: str, data: NoteUpdate, workspace=Depends(get_workspace),
+                   user=Depends(get_current_user), publications=Depends(get_publication_store)):
         try:
-            with publication_store.connection(write=True) as db:
-                current_publication = publication_store.get_by_title(title, db)
-                updated = note_storage.update(title, data)
+            with publications.connection(write=True) as db:
+                current_publication = publications.get_by_title(title, db)
+                if workspaces:
+                    item = workspaces.register(user["id"], "plain", title)
+                    updated = Note.model_validate(workspaces.update_note(
+                        item["id"], data.new_content, data.revision, data.new_title, actor=user,
+                    ))
+                else:
+                    updated = workspace.notes.update(title, data)
                 if current_publication:
                     if updated.title != title:
-                        publication_store.rename(title, updated.title, db)
+                        publications.rename(title, updated.title, db)
                     if data.new_content is not None:
-                        publication_store.sync_attachments(
+                        publications.sync_attachments(
                             current_publication["id"], updated.content or "", db
                         )
                 return updated
+        except RevisionConflict as error:
+            raise HTTPException(409, str(error))
         except ValueError:
             raise HTTPException(
                 status_code=400,
@@ -77,14 +91,18 @@ if global_config.auth_type != AuthType.READ_ONLY:
     # Delete Note
     @router.delete(
         "/api/notes/{title}",
-        dependencies=auth_deps,
         response_model=None,
     )
-    def delete_note(title: str):
+    def delete_note(title: str, workspace=Depends(get_workspace), user=Depends(get_current_user),
+                    publications=Depends(get_publication_store)):
         try:
-            with publication_store.connection(write=True) as db:
-                note_storage.delete(title)
-                publication_store.remove(title, db)
+            with publications.connection(write=True) as db:
+                if workspaces:
+                    item = workspaces.register(user["id"], "plain", title)
+                    workspaces.remove(item["id"], delete_file=True)
+                else:
+                    workspace.notes.delete(title)
+                publications.remove(title, db)
         except ValueError:
             raise HTTPException(
                 status_code=400,

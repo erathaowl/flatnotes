@@ -31,7 +31,7 @@ try {
   await ownerPage.locator("#password").fill("smoke-password");
   await ownerPage.getByRole("button", { name: "Log In" }).click();
   await ownerPage.waitForURL((url) => url.pathname === "/");
-  const token = await ownerPage.evaluate(() => sessionStorage.getItem("token"));
+  const token = await ownerPage.evaluate(() => sessionStorage.getItem("flatnotes:%2F:token"));
   assert.ok(token, "Login must create a session token");
   const headers = { Authorization: "Bearer " + token };
 
@@ -47,7 +47,11 @@ try {
 
   // A short mobile viewport must keep the Share actions accessible.
   await mobile.addInitScript((accessToken) => {
-    sessionStorage.setItem("token", accessToken);
+    const generation = crypto.randomUUID();
+    sessionStorage.setItem("flatnotes:%2F:token", accessToken);
+    sessionStorage.setItem("flatnotes:%2F:session", generation);
+    localStorage.setItem("flatnotes:%2F:session", generation);
+    document.cookie = `token=${accessToken}; Path=/; SameSite=Strict`;
   }, token);
   await mobilePage.goto("/new");
   await mobilePage.getByRole("button", { name: "Share" }).click();

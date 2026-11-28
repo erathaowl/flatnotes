@@ -10,6 +10,7 @@ const app = createApp(App);
 const pinia = createPinia();
 
 app.use(pinia);
+loadStoredToken();
 app.use(router);
 app.use(PrimeVue, { unstyled: true });
 app.use(ToastService);
@@ -20,7 +21,5 @@ app.directive("focus", {
     el.focus();
   },
 });
-
-loadStoredToken();
 
 app.mount("#app");

@@ -3,13 +3,14 @@
 Complete documentation for
 [erathaowl/flatnotes](https://github.com/erathaowl/flatnotes),
 a self-hosted Markdown note-taking application with optional
-browser-only encryption, selected-note publication, attachments,
+browser-only encryption, administrator-managed accounts, internal sharing, publication, attachments,
 full-text search and custom branding.
 
-**Current release:** [v6.6.0](https://github.com/erathaowl/flatnotes/releases/tag/v6.6.0).
-Release highlights: optional WebAuthn passkey authentication, credential management,
-password/TOTP recovery, persistent credentials and browser security tests.
-See [Release notes](https://github.com/erathaowl/flatnotes/releases/tag/v6.6.0) for changes and upgrade guidance.
+**Documentation version: 7.0.0.** This version adds private user workspaces,
+administrator-managed accounts and authenticated sharing with selected people.
+See the [7.0.0 release notes](https://github.com/erathaowl/flatnotes/blob/master/.github/release-notes/v7.0.0.md)
+for changes and upgrade guidance. Published packages are listed under
+[Releases](https://github.com/erathaowl/flatnotes/releases).
 [English README](https://github.com/erathaowl/flatnotes/blob/master/README.md) ·
 [README italiano](https://github.com/erathaowl/flatnotes/blob/master/readme-it.md) ·
 [GitHub Actions](https://github.com/erathaowl/flatnotes/actions)
@@ -20,13 +21,15 @@ See [Release notes](https://github.com/erathaowl/flatnotes/releases/tag/v6.6.0) 
    install with Docker Compose, wheel or an application archive.
 2. [Environment Variables](https://github.com/erathaowl/flatnotes/wiki/Environment-Variables):
    authentication, optional encryption, password policies and sharing flags.
-3. [Notes and Editor](https://github.com/erathaowl/flatnotes/wiki/Notes-and-Editor):
+3. [Multiuser and Internal Sharing](https://github.com/erathaowl/flatnotes/wiki/Multiuser-and-Internal-Sharing):
+   create accounts, share with named recipients and recover access.
+4. [Notes and Editor](https://github.com/erathaowl/flatnotes/wiki/Notes-and-Editor):
    create, edit, search, protect and export notes.
-4. [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes):
+5. [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes):
    protect an existing note, unlock, share, attach files and delete.
-5. [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes):
+6. [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes):
    publish encrypted notes read-only and optionally editable Markdown links.
-6. [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup):
+7. [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup):
    upgrade safely and preserve persistent files.
 
 Expiration is configured inside Share and only affects its public link.
@@ -51,19 +54,25 @@ note at expiration. See
 
 | Kind | Storage | Visibility to server | Search |
 | --- | --- | --- | --- |
-| Ordinary note | `FLATNOTES_PATH/{title}.md` | Title and plaintext content | Indexed by Whoosh |
-| Protected note | `FLATNOTES_PATH/{random-id}.md.enc` | Opaque ID, ciphertext and timestamps | Excluded |
-| Ordinary attachments | `FLATNOTES_PATH/attachments/` | Plaintext files | Not full-text indexed |
+| Ordinary note | `FLATNOTES_PATH/users/<user-id>/{title}.md` | Title and plaintext content | Owner's Whoosh index |
+| Protected note | `FLATNOTES_PATH/users/<user-id>/{random-id}.md.enc` | Opaque ID, ciphertext and timestamps | Excluded |
+| Ordinary attachments | `FLATNOTES_PATH/users/<user-id>/attachments/` | Plaintext files | Not full-text indexed |
 | Encrypted attachments | Embedded in the `.md.enc` envelope | Ciphertext only | Excluded |
 | Public link metadata | `FLATNOTES_PATH/.flatnotes-publications.db` | Slug, note reference, access rules | Not the note content |
+| Accounts and internal shares | `FLATNOTES_PATH/.flatnotes-users.db` | Password hashes, encrypted TOTP secrets, ownership, grants | Not the note content |
+| Passkeys | `FLATNOTES_PATH/.flatnotes-passkeys.db` | Public credential keys and metadata | Not the note content |
 
-The `.flatnotes/` folder contains the regenerable Whoosh index.
-The publication database must be backed up; it is a separate
-persistent SQLite file.
+Each workspace's `.flatnotes/` folder contains its regenerable Whoosh index.
+Back up the whole data directory and `FLATNOTES_SECRET_KEY`; the latter also
+protects stored TOTP secrets. Fresh anonymous `none` and `read_only` installations
+retain the original flat layout and do not provide accounts or internal sharing.
 
 ## URLs and access
 
 - `/n/{title}`: ordinary note.
+- `/account`: account password and TOTP enrollment.
+- `/admin/users`: account management for administrators.
+- `/shared` and `/shared/{id}`: notes shared with the signed-in account.
 - `/encrypted`: list and manage protected notes.
 - `/e/{id}`: private protected note, unlocked with a separate password.
 - `/p/{slug}`: publicly shared note, read-only for encrypted notes and optionally editable for Markdown.
@@ -76,21 +85,21 @@ still require a note password to decrypt locally.
 ## Frequently asked questions
 
 **Can I recover a protected note's password?** No. flatnotes
-does not know or store the note password. An account-authorized user
+does not know or store the note password. Its owner
 can delete the ciphertext through `/encrypted` without unlocking it.
 
 **Is a protected note searchable?** No. Its title, Markdown and tags
 are encrypted. The list displays opaque identifiers.
 
-**Can I change the password-complexity policy?** Yes. Set the
+**Can I change the protected-note password policy?** Yes. Set the
 environment variables for minimum length and minimum number of
 character categories; they govern new passwords in the browser.
 Existing encrypted notes continue to unlock with their original
-passwords.
+passwords. Account passwords have a separate minimum of 12 characters.
 
-**Can I share protected notes?** Yes, when sharing is enabled.
-Visitors receive ciphertext through `/p/{slug}` and enter
-the encryption password into the browser.
+**Can I share protected notes?** Yes. Internal recipients sign in and enter
+the separately communicated note password. Optional public links use `/p/{slug}`.
+Both kinds of encrypted share are read-only.
 
 **Does locking a note protect historical plaintext?** A note
 originally stored as `.md` may still exist in old backups,
@@ -98,8 +107,9 @@ snapshots or deleted disk blocks. Existing encrypted files remain
 encrypted while stored.
 
 **Can I restore from backup?** Yes, if you preserve `.md`,
-`.md.enc`, ordinary attachments, the SQLite publication database
-and the note passwords needed for encrypted data.
+`.md.enc`, ordinary attachments, all SQLite databases, `FLATNOTES_SECRET_KEY`
+and the note passwords needed for encrypted data. For rollback across the
+7.0.0 migration, restore the pre-upgrade volume together with the earlier image.
 
 ## Documentation maintenance
 

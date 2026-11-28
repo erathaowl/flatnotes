@@ -1,14 +1,26 @@
 # Publishing Notes
 
-flatnotes 6.6.0 supports public links for ordinary Markdown and browser-encrypted notes. **Expiration belongs to the public link**, leaving the original note accessible to its owner.
+flatnotes 7.0.0 supports public links for ordinary Markdown and browser-encrypted notes. **Expiration belongs to the public link**, leaving the original note accessible to its owner.
+
+To share with selected signed-in accounts, use **Share → People** instead.
+That creates internal grants without a public URL. This page describes the
+separate **Public link** section. See
+[Multiuser and Internal Sharing](Multiuser-and-Internal-Sharing.md).
 
 ## Configuring a share
 
-Open **Share** for a normal or unlocked protected note, including a new unsaved note. Choose **Private**, **Public: read-only**, or **Public: anyone with the link can edit** for ordinary Markdown notes. Encrypted notes allow read-only public links exclusively. Select a random URL (recommended), a title-derived URL (ordinary notes only), or a custom suffix.
+As the owner, open **Share → Public link** for a normal or unlocked protected
+note, including a new unsaved note. Choose **Private**, **Public: read-only**, or
+**Public: anyone with the link can edit** for ordinary Markdown notes. Encrypted
+notes allow read-only public links exclusively. Select a random URL (recommended),
+a title-derived URL (ordinary notes only), or a custom suffix.
 
 Inside the same dialog, choose **Expiration**: Never (default), After N hours, After N days, or Single view. Single view is available only for read-only links. Durations are limited to 3650 days and each day is 24 hours.
 
 **Automatically delete this note when the share expires** is unchecked by default and is shown only when an expiration exists. When unchecked, the link expires and the original note survives. When checked, cleanup permanently removes the original Markdown or encrypted note after expiration. **Manually unpublishing always preserves the note**, even with auto-delete enabled.
+
+Deleting the original also removes access for all internal recipients. Ordinary
+link expiration and manual unpublication preserve those recipients' grants.
 
 On saved notes, click **Save** to apply the share settings. On new notes, click **Apply** to stage them locally, then Save the note: creation precedes publication. If publication fails, the note remains saved.
 
@@ -25,15 +37,26 @@ The deadline is computed by the server at publication time and stored in UTC. Ch
 
 Expired or consumed public links are rejected immediately, typically with HTTP 410 before cleanup and HTTP 404 after removal. The worker runs on startup and approximately every 60 seconds, removing expired publications. Only links with auto-delete enabled remove the underlying note.
 
-While an expired publication record still exists, the same public URL cannot be renewed. Save with a new random slug or choose a different custom suffix. Once cleanup removes the old record, that slug can be reused. A manual Unpublish removes the share metadata without deleting the note.
+An expired or revoked public URL stays reserved after cleanup. Save with a new
+random slug or choose a different custom suffix to publish again. A manual
+Unpublish removes the active share metadata while preserving the original note
+and reserving the retired slug.
 
 Auto-delete does not securely erase storage snapshots, backups, files already downloaded or encrypted ciphertext copies. Ordinary attached files are removed conservatively only when not referenced by other notes.
 
-## Known architectural limitation and possible improvement (SEC-02)
+## Public URL ownership and history
 
-The cleanup worker permanently deletes expired publication records. After cleanup, the server forgets their slugs, so a newly created share can reuse an old public URL and make previously distributed links point to new content. This limitation is accepted for the current small/personal deployment; the cleanup behavior is unchanged.
+Public slugs are unique across users and both note kinds. Version 7.0.0 records
+active and retired slugs in persistent storage, so another publication cannot
+reuse a previously distributed URL. Restore the publication database together
+with note/account data to preserve these reservations.
 
-**Possible improvement:** persist retired public slugs in a dedicated SQLite table with a unique slug key and retirement timestamp. Check both active and retired slugs when creating ordinary or encrypted publications, within the same write transaction. Preserve the retired entries indefinitely to guarantee that expired URLs cannot be reactivated. Existing deleted records cannot be reconstructed without historic metadata or backups.
+Active legacy links migrate to the bootstrap administrator. Already deleted
+pre-7.0.0 metadata cannot supply its old slugs; reconstructing that history would
+require an older backup. Publications are bound to a stable catalog ID, so
+deleting a note and creating a new note with the same title does not transfer its
+old public URL. Disabling an owner suspends owned public links while preserving
+their records and expiration settings.
 
 ## Single-view ordinary links
 
@@ -47,7 +70,10 @@ Private unlocking via `/e/{id}` does not consume the public link. The note passw
 
 ## Global sharing configuration
 
-`FLATNOTES_SHARING_ENABLED` (default true) controls public sharing. When disabled, public APIs reject requests and the Share control is hidden, while existing publication metadata remains stored.
+`FLATNOTES_SHARING_ENABLED` (default true) controls public sharing. When disabled,
+public APIs reject requests and the **Public link** controls are hidden, while
+existing publication metadata remains stored. **People** and authenticated
+internal-sharing APIs remain available.
 
 There is no separate expiration master switch or default variable. Every new share uses `expiration: none` and `autoDeleteNote: false` until configured.
 
@@ -61,7 +87,7 @@ Back up the full data directory and SQLite database before upgrading. Downgradin
 
 ## Publication API
 
-Authenticated endpoints: `GET/PUT/DELETE /api/notes/{title}/publication` and `GET/PUT/DELETE /api/encrypted-notes/{id}/publication`. Public endpoints: `GET/PATCH /api/public/notes/{slug}`, `GET /api/public/encrypted-notes/{slug}` and `POST /api/public/encrypted-notes/{slug}/view`.
+Owner endpoints: `GET/PUT/DELETE /api/notes/{title}/publication` and `GET/PUT/DELETE /api/encrypted-notes/{id}/publication`. Public endpoints: `GET/PATCH /api/public/notes/{slug}`, `GET /api/public/encrypted-notes/{slug}` and `POST /api/public/encrypted-notes/{slug}/view`.
 
 Example request body:
 

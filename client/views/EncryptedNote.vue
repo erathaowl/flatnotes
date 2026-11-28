@@ -1,9 +1,10 @@
 <template>
   <div class="mx-auto w-full max-w-4xl flex-1">
     <ShareModal
-      v-if="!publicSlug && unlocked && globalStore.config.sharingEnabled"
+      v-if="!publicSlug && !sharedId && unlocked && (globalStore.config.sharingEnabled || globalStore.currentUser)"
       v-model="showSharing"
       :encryptedId="activeId"
+      :noteId="catalogId"
       :title="title"
       :draft="isNew"
       :initialSettings="stagedShare"
@@ -59,7 +60,7 @@
         ref="noteHeader"
         v-model:title="title"
         :displayTitle="title"
-        :editing="editing && !publicSlug"
+        :editing="editing && !publicSlug && !sharedId"
         :titleError="titleError"
         @titleInput="titleError = false"
       >
@@ -69,8 +70,8 @@
           :canModify="canEdit"
           :consumed="consumedView"
           :showExport="!publicSlug"
-          :showDelete="!publicSlug"
-          :showShare="!publicSlug && globalStore.config.sharingEnabled"
+          :showDelete="!publicSlug && !sharedId"
+          :showShare="!publicSlug && !sharedId && (globalStore.config.sharingEnabled || globalStore.currentUser)"
           :shareActive="shareActive"
           :busy="busy"
           @lock="confirmAndLock"
@@ -146,10 +147,11 @@ import { EncryptedSession, copyAttachments, newEncryptedId } from "../cryptoSess
 import { useGlobalStore } from "../globalStore.js";
 import { passwordPolicyDescription, validateProtectionPassword } from "../passwordPolicy.js";
 
-const props = defineProps({ id: String, publicSlug: String });
+const props = defineProps({ id: String, publicSlug: String, sharedId: String });
 const router = useRouter();
 const globalStore = useGlobalStore();
 const activeId = ref("");
+const catalogId = ref("");
 const password = ref("");
 const confirmation = ref("");
 const title = ref("");
@@ -175,10 +177,11 @@ const fileInput = ref(null);
 const attachments = ref([]);
 let savedAttachments = [];
 let cryptoSession = null;
+let loadSequence = 0;
 
-const isNew = computed(() => props.id === "new" && !props.publicSlug);
+const isNew = computed(() => props.id === "new" && !props.publicSlug && !props.sharedId);
 const canEdit = computed(() =>
-  !props.publicSlug &&
+  !props.publicSlug && !props.sharedId &&
   globalStore.config.authType !== "read_only" &&
   globalStore.config.encryptionEnabled &&
   !consumedView.value,
@@ -189,7 +192,12 @@ async function load() {
   if (unlocked.value && activeId.value && props.id === activeId.value && !props.publicSlug) {
     return;
   }
+  const attempt = ++loadSequence;
   lock();
+  catalogId.value = "";
+  activeId.value = "";
+  ciphertext.value = "";
+  revision.value = "";
   loading.value = true;
   loadError.value = "";
   stagedShare.value = null;
@@ -202,17 +210,20 @@ async function load() {
     return;
   }
   try {
-    const result = await fetchEncryptedNote(props.id, props.publicSlug);
+    const result = await fetchEncryptedNote(props.id, props.publicSlug, props.sharedId);
+    if (attempt !== loadSequence) return;
     ciphertext.value = result.ciphertext;
     activeId.value = result.noteId;
+    catalogId.value = result.catalogId;
     revision.value = result.revision;
     expiration.value = props.publicSlug ? result.expiration : { mode: "none", policy: "none", expiresAt: null };
   } catch (error) {
+    if (attempt !== loadSequence || error.code === "ERR_CANCELED") return;
     loadError.value = error.response?.status === 404
       ? "This encrypted note is not available."
       : "Unable to load encrypted note.";
   } finally {
-    loading.value = false;
+    if (attempt === loadSequence) loading.value = false;
   }
 }
 
@@ -234,7 +245,7 @@ async function unlock() {
     savedAttachments = copyAttachments(attachments.value);
     savedTitle.value = note.title;
     unlocked.value = true;
-    if (!props.publicSlug && globalStore.config.sharingEnabled) {
+    if (!props.publicSlug && !props.sharedId && globalStore.config.sharingEnabled) {
       try {
         const publication = await getEncryptedPublication(activeId.value);
         shareActive.value = Boolean(publication?.slug && !publication?.expired);
@@ -244,7 +255,7 @@ async function unlock() {
     }
     password.value = "";
   } catch (error) {
-    cryptoSession.close();
+    cryptoSession?.close();
     cryptoSession = null;
     message.value = error.response?.status === 410
       ? "This single-view note has already been viewed or expired."
@@ -284,7 +295,7 @@ async function initializeNew() {
     confirmation.value = "";
   } catch {
     message.value = "Encryption could not be initialized.";
-    cryptoSession.close();
+    cryptoSession?.close();
     cryptoSession = null;
   } finally {
     busy.value = false;
@@ -292,7 +303,7 @@ async function initializeNew() {
 }
 
 async function save() {
-  if (busy.value || !cryptoSession) return;
+  if (busy.value || !cryptoSession || !canEdit.value) return;
   if (!title.value.trim()) {
     titleError.value = true;
     await nextTick();
@@ -314,6 +325,7 @@ async function save() {
     savedAttachments = copyAttachments(attachments.value);
     ciphertext.value = encryptedData;
     revision.value = result.revision;
+    catalogId.value = result.catalogId || result.id || catalogId.value;
     editing.value = false;
     if (firstSave) {
       await router.replace({ name: "encryptedNote", params: { id: activeId.value } });
@@ -487,7 +499,7 @@ function addInlineImage(blob, callback) {
   reader.readAsDataURL(blob);
 }
 
-watch(() => [props.id, props.publicSlug], load);
+watch(() => [props.id, props.publicSlug, props.sharedId], load);
 onMounted(load);
-onUnmounted(lock);
+onUnmounted(() => { loadSequence += 1; lock(); });
 </script>

@@ -39,12 +39,14 @@
   />
 
   <ShareModal
-    v-if="globalStore.config.sharingEnabled"
+    v-if="globalStore.config.sharingEnabled || globalStore.currentUser"
     v-model="isShareModalVisible"
+    :noteId="note.id"
     :title="note.title || newTitle"
     :draft="isNewNote"
     :initialSettings="stagedShare"
     @updated="onShareUpdated"
+    @people-updated="peopleShared = $event.length > 0"
   />
   <ProtectModal
     v-if="globalStore.config.encryptionEnabled"
@@ -70,9 +72,9 @@
       <NoteToolbar
         :editing="editMode"
         :canModify="canModify"
-        :showShare="globalStore.config.sharingEnabled && canModify"
+        :showShare="(globalStore.config.sharingEnabled || globalStore.currentUser) && canModify"
         :showProtect="globalStore.config.encryptionEnabled && canModify"
-        :shareActive="shareActive"
+        :shareActive="shareActive || peopleShared"
         :busy="saving"
         @share="isShareModalVisible = true"
         @protect="openProtect"
@@ -85,17 +87,26 @@
     </NoteHeader>
     <hr v-if="!editMode" class="my-4 border-theme-border" />
 
+    <div v-if="conflictMessage" role="alert" class="mb-3 rounded border border-theme-danger p-3">
+      <p class="mb-2">{{ conflictMessage }}</p>
+      <CustomButton label="Download my edits" @click="exportMarkdown" />
+      <CustomButton label="Discard edits and reload" @click="reloadNote" />
+    </div>
     <!-- Content -->
     <div class="flex-1">
       <ToastViewer
         v-if="!editMode"
         :initialValue="note.content"
+        :noteId="note.id"
+        :viewerId="globalStore.currentUser?.id"
         class="toast-viewer pb-4"
       />
       <ToastEditor
         v-if="editMode"
         ref="toastEditor"
         :initialValue="getInitialEditorValue()"
+        :noteId="note.id"
+        :viewerId="globalStore.currentUser?.id"
         :initialEditType="loadDefaultEditorMode()"
         :addImageBlobHook="addImageBlobHook"
         @change="startContentChangedTimeout"
@@ -119,7 +130,7 @@
 import { mdiNoteOffOutline } from "@mdi/js";
 import Mousetrap from "mousetrap";
 import { useToast } from "primevue/usetoast";
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import {
@@ -128,6 +139,7 @@ import {
   createNote,
   deleteNote,
   getNote,
+  getNoteShares,
   getPublication,
   savePublication,
   updateNote,
@@ -145,7 +157,7 @@ import ToastViewer from "../components/toastui/ToastViewer.vue";
 import { authTypes } from "../constants.js";
 import { useGlobalStore } from "../globalStore.js";
 import { getToastOptions } from "../helpers.js";
-import { isCurrentTokenStored } from "../tokenStorage.js";
+import { isCurrentTokenStored, storageKey } from "../tokenStorage.js";
 
 const props = defineProps({
   title: String,
@@ -155,6 +167,7 @@ const canModify = computed(
   () => globalStore.config.authType != authTypes.readOnly,
 );
 let contentChangedTimeout = null;
+let loadSequence = 0;
 const editMode = ref(false);
 const globalStore = useGlobalStore();
 const isSaveChangesModalVisible = ref(false);
@@ -163,6 +176,9 @@ const isShareModalVisible = ref(false);
 const isProtectModalVisible = ref(false);
 const stagedShare = ref(null);
 const shareActive = ref(false);
+const peopleShared = ref(false);
+const conflictMessage = ref("");
+const draftRevision = ref(null);
 const saving = ref(false);
 const titleError = ref(false);
 const noteHeader = ref(null);
@@ -184,16 +200,29 @@ function init() {
     return;
   }
 
+  const attempt = ++loadSequence;
+  clearContentChangedTimeout();
+  isShareModalVisible.value = false;
+  isProtectModalVisible.value = false;
+  peopleShared.value = false;
+  conflictMessage.value = "";
   loadingIndicator.value.setLoading();
   if (props.title) {
     getNote(props.title)
       .then((data) => {
+        if (attempt !== loadSequence) return;
         note.value = data;
         newTitle.value = data.title;
         refreshShareStatus(data.title);
+        if (globalStore.currentUser && data.id) {
+          getNoteShares(data.id).then((grants) => {
+            if (note.value.id === data.id) peopleShared.value = grants.length > 0;
+          }).catch(() => {});
+        }
         loadingIndicator.value.setLoaded();
       })
       .catch((error) => {
+        if (attempt !== loadSequence || error.code === "ERR_CANCELED") return;
         if (error.response?.status === 404) {
           loadingIndicator.value.setFailed("Note not found", mdiNoteOffOutline);
         } else {
@@ -276,7 +305,10 @@ function editHandler() {
 }
 
 function setEditMode() {
-  newTitle.value = note.value.title;
+  const draft = readDraft();
+  newTitle.value = draft?.title || note.value.title || "";
+  draftRevision.value = draft?.revision || note.value.revision;
+  conflictMessage.value = "";
   unsavedChanges.value = false;
   editMode.value = true;
 }
@@ -375,7 +407,7 @@ function saveExisting(newTitle, newContent, close = false) {
     return;
   }
 
-  updateNote(note.value.title, newTitle, newContent)
+  updateNote(note.value.title, newTitle, newContent === note.value.content ? undefined : newContent, draftRevision.value || note.value.revision)
     .then((data) => {
       clearDraft();
       note.value = data;
@@ -387,13 +419,10 @@ function saveExisting(newTitle, newContent, close = false) {
 
 function noteSaveFailure(error) {
   if (error.response?.status === 409) {
-    toast.add(
-      getToastOptions(
-        "A note with this title already exists. Please try again with a new title.",
-        "Duplicate",
-        "error",
-      ),
-    );
+    saveDraft();
+    const detail = error.response?.data?.detail;
+    conflictMessage.value = (typeof detail === "string" ? detail + ". " : "The note changed or its title is in use. ") +
+      "Your edits are retained. Download them before discarding and reloading.";
   } else if (error.response?.status === 413) {
     entityTooLargeToast("note");
   } else {
@@ -402,6 +431,8 @@ function noteSaveFailure(error) {
 }
 
 function noteSaveSuccess(close = false) {
+  conflictMessage.value = "";
+  draftRevision.value = null;
   unsavedChanges.value = false;
   editMode.value = false;
   if (close) {
@@ -515,28 +546,45 @@ function clearProtectedDraft() {
   clearDraft();
 }
 
-// Drafts
+// Drafts are private to an application, account and stable note identity.
+function draftKey() {
+  return storageKey("draft", globalStore.currentUser?.id || "anonymous", note.value.id || props.title || "new");
+}
+
 function saveDraft() {
-  const content = toastEditor.value.getMarkdown();
-  const userHasPersistedToken = isCurrentTokenStored();
-  if (content) {
-    if (userHasPersistedToken) {
-      localStorage.setItem(note.value.title, content);
-    } else {
-      sessionStorage.setItem(note.value.title, content);
-    }
-  }
+  const content = toastEditor.value?.getMarkdown();
+  if (content === undefined) return;
+  const draft = JSON.stringify({ content, title: newTitle.value, revision: draftRevision.value || note.value.revision });
+  const storage = isCurrentTokenStored() ? localStorage : sessionStorage;
+  storage.setItem(draftKey(), draft);
 }
 
 function clearDraft() {
-  localStorage.removeItem(note.value.title);
-  sessionStorage.removeItem(note.value.title);
+  localStorage.removeItem(draftKey());
+  sessionStorage.removeItem(draftKey());
+}
+
+function readDraft() {
+  try {
+    const value = sessionStorage.getItem(draftKey()) || localStorage.getItem(draftKey());
+    return value ? JSON.parse(value) : null;
+  } catch { return null; }
 }
 
 function loadDraft() {
-  const localDraft = localStorage.getItem(note.value.title);
-  const sessionDraft = sessionStorage.getItem(note.value.title);
-  return localDraft || sessionDraft;
+  return readDraft()?.content;
+}
+
+async function reloadNote() {
+  if (!window.confirm("Discard your local edits and load the saved note?")) return;
+  clearDraft();
+  draftRevision.value = null;
+  conflictMessage.value = "";
+  editMode.value = false;
+  setBeforeUnloadConfirmation(false);
+  const title = props.title;
+  note.value = {};
+  if (title) init();
 }
 
 // Keyboard Shortcuts
@@ -592,22 +640,29 @@ function setBeforeUnloadConfirmation(enable = true) {
 function saveDefaultEditorMode() {
   const isWysiwygMode = toastEditor.value.isWysiwygMode();
   localStorage.setItem(
-    "defaultEditorMode",
+    storageKey("editor-mode"),
     isWysiwygMode ? "wysiwyg" : "markdown",
   );
 }
 
 function loadDefaultEditorMode() {
-  const defaultWysiwygMode = localStorage.getItem("defaultEditorMode");
+  const defaultWysiwygMode = localStorage.getItem(storageKey("editor-mode"));
   return defaultWysiwygMode || "markdown";
 }
 
 function isContentChanged() {
   return (
     newTitle.value != note.value.title ||
-    toastEditor.value.getMarkdown() != note.value.content
+    toastEditor.value?.getMarkdown() != note.value.content
   );
 }
+
+onUnmounted(() => {
+  loadSequence += 1;
+  clearContentChangedTimeout();
+  setBeforeUnloadConfirmation(false);
+  Mousetrap.unbind("e");
+});
 
 watch(() => props.title, init);
 onMounted(init);

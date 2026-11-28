@@ -78,12 +78,12 @@ def public_info(row):
     return data
 
 
-def configure(db, kind, note_id, policy="none", auto_delete=False, verifier=None, previous=None):
+def configure(db, kind, note_id, policy="none", auto_delete=False, verifier=None, previous=None, owner_id=""):
     """Save link expiry in the same transaction as publication settings."""
     mode, seconds = parse_policy(policy)
     table, column = TABLES[kind]
     access = db.execute(
-        f"SELECT permission FROM {table} WHERE {column}=?", (note_id,),
+        f"SELECT permission FROM {table} WHERE {column}=? AND owner_id=?", (note_id, owner_id),
     ).fetchone()
     if not access:
         raise ValueError("Publication not found")
@@ -106,8 +106,8 @@ def configure(db, kind, note_id, policy="none", auto_delete=False, verifier=None
     db.execute(
         f"""UPDATE {table} SET expiration_policy=?, expires_at=?,
             consumed_at=?, auto_delete_note=?, view_verifier=?
-            WHERE {column}=?""",
-        (policy, deadline, consumed, int(bool(auto_delete)), verifier, note_id),
+            WHERE {column}=? AND owner_id=?""",
+        (policy, deadline, consumed, int(bool(auto_delete)), verifier, note_id, owner_id),
     )
 
 
@@ -125,12 +125,27 @@ class ExpirationStore:
             )
             db.execute(
                 """CREATE TABLE IF NOT EXISTS legacy_pending_deletions (
+                    owner_id TEXT NOT NULL DEFAULT '',
                     note_type TEXT NOT NULL,
                     note_id TEXT NOT NULL,
                     delete_after INTEGER NOT NULL DEFAULT 0,
-                    PRIMARY KEY(note_type, note_id)
+                    catalog_id TEXT,
+                    PRIMARY KEY(owner_id, note_type, note_id)
                 )"""
             )
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(legacy_pending_deletions)")}
+            if "owner_id" not in columns:
+                db.execute("ALTER TABLE legacy_pending_deletions RENAME TO legacy_pending_deletions_old")
+                db.execute("""CREATE TABLE legacy_pending_deletions (
+                    owner_id TEXT NOT NULL DEFAULT '', note_type TEXT NOT NULL,
+                    note_id TEXT NOT NULL, delete_after INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(owner_id, note_type, note_id))""")
+                db.execute("""INSERT INTO legacy_pending_deletions (note_type,note_id,delete_after)
+                    SELECT note_type,note_id,delete_after FROM legacy_pending_deletions_old""")
+                db.execute("DROP TABLE legacy_pending_deletions_old")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(legacy_pending_deletions)")}
+            if "catalog_id" not in columns:
+                db.execute("ALTER TABLE legacy_pending_deletions ADD COLUMN catalog_id TEXT")
             migrate_legacy(db, TABLES)
 
     def consume(self, publication, proof=None, db=None, allow_session=False):
@@ -155,9 +170,9 @@ class ExpirationStore:
         identifier = publication["note_id"] if "note_id" in publication else publication["note_title"]
         changed = db.execute(
             f"""UPDATE {table} SET consumed_at=?
-               WHERE {column}=? AND consumed_at IS NULL
+               WHERE {column}=? AND owner_id=? AND consumed_at IS NULL
                AND (expires_at IS NULL OR expires_at>?)""",
-            (int(time.time()), identifier, int(time.time())),
+            (int(time.time()), identifier, publication.get("owner_id", ""), int(time.time())),
         )
         if changed.rowcount != 1:
             raise ExpirationError("Public link already viewed")
@@ -201,13 +216,15 @@ class ExpirationStore:
                 except OSError:
                     pass
 
-    def _delete_expired_note(self, kind, note_id, ordinary, encrypted):
+    def _delete_expired_note(self, kind, note_id, ordinary, encrypted, allowed_attachments=None):
         """Delete the original note and any unreferenced plain attachments."""
         if kind == "plain":
             from flatnotes.publications import referenced_attachments
 
             try:
                 names = referenced_attachments(ordinary.get(note_id).content or "")
+                if allowed_attachments is not None:
+                    names &= allowed_attachments
                 ordinary.delete(note_id)
             except FileNotFoundError:
                 names = set()
@@ -219,9 +236,28 @@ class ExpirationStore:
             pass
         return False
 
-    def cleanup(self, ordinary, encrypted):
+    def _delete_owned_note(self, kind, note_id, owner_id, catalog_id, workspaces):
+        """Delete only the original catalog identity, serialized with every editor."""
+        with workspaces.users.connection(write=True) as catalog_db:
+            item = workspaces.lookup(catalog_id, catalog_db) if catalog_id else None
+            if not item or (
+                item["owner_id"] != owner_id
+                or item["kind"] != kind
+                or item["storage_key"] != note_id
+            ):
+                return None
+            workspace = workspaces.get(owner_id)
+            allowed = {row[0] for row in catalog_db.execute(
+                "SELECT filename FROM note_attachments WHERE note_id=?", (catalog_id,),
+            )}
+            reindex = self._delete_expired_note(kind, note_id, workspace.notes, workspace.encrypted, allowed)
+            workspaces.remove(item["id"], db=catalog_db)
+            return workspace.notes if reindex else None
+
+    def cleanup(self, ordinary=None, encrypted=None, workspaces=None):
         """Revoke expired shares; remove the note only with explicit opt-in."""
         reindex = False
+        changed_workspaces = {}
         now = int(time.time())
         with self.store.connection(write=True) as db:
             db.execute("DELETE FROM publication_view_sessions WHERE expires_at<=?", (now,))
@@ -238,28 +274,47 @@ class ExpirationStore:
                     ).fetchone():
                         continue
                     note_id = pub[column]
+                    owner_id = pub["owner_id"]
                     if pub["auto_delete_note"]:
                         try:
-                            reindex = self._delete_expired_note(
-                                kind, note_id, ordinary, encrypted
-                            ) or reindex
+                            if workspaces:
+                                changed = self._delete_owned_note(
+                                    kind, note_id, owner_id, pub.get("catalog_id"), workspaces,
+                                )
+                                if changed:
+                                    changed_workspaces[owner_id] = changed
+                            else:
+                                reindex = self._delete_expired_note(
+                                    kind, note_id, ordinary, encrypted
+                                ) or reindex
                         except (OSError, ValueError):
                             logger.exception("Expiration cleanup will retry %s %s", kind, note_id)
                             continue
-                    db.execute(f"DELETE FROM {table} WHERE {column}=?", (note_id,))
+                    db.execute(f"DELETE FROM {table} WHERE {column}=? AND owner_id=?", (note_id, owner_id))
             for legacy in db.execute(
                 "SELECT * FROM legacy_pending_deletions WHERE delete_after<=?", (now,),
             ).fetchall():
                 kind, note_id = legacy["note_type"], legacy["note_id"]
+                owner_id = legacy["owner_id"]
                 try:
-                    reindex = self._delete_expired_note(
-                        kind, note_id, ordinary, encrypted
-                    ) or reindex
+                    if workspaces:
+                        changed = self._delete_owned_note(
+                            kind, note_id, owner_id, legacy["catalog_id"], workspaces,
+                        )
+                        if changed:
+                            changed_workspaces[owner_id] = changed
+                    else:
+                        reindex = self._delete_expired_note(
+                            kind, note_id, ordinary, encrypted
+                        ) or reindex
                     db.execute(
-                        "DELETE FROM legacy_pending_deletions WHERE note_type=? AND note_id=?",
-                        (kind, note_id),
+                        "DELETE FROM legacy_pending_deletions WHERE note_type=? AND note_id=? AND owner_id=?",
+                        (kind, note_id, owner_id),
                     )
                 except (OSError, ValueError):
                     logger.exception("Legacy expiration cleanup will retry %s %s", kind, note_id)
-        if reindex:
+        if workspaces:
+            for storage in changed_workspaces.values():
+                storage._sync_index_with_retry()
+        elif reindex:
             ordinary._sync_index_with_retry()

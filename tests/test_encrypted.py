@@ -63,6 +63,8 @@ class EncryptedStoreTests(unittest.TestCase):
                 (self.note_id, "old-editable-link", "custom", "edit"),
             )
 
+        # Schema migration now runs once when the shared publication store starts.
+        self.publications = PublicationStore(self.folder.name)
         migrated = EncryptedPublicationStore(self.publications)
         self.assertEqual(migrated.get(note_id=self.note_id)["permission"], "read")
         self.assertEqual(migrated.get(slug="old-editable-link")["slug"], "old-editable-link")

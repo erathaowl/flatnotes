@@ -4,12 +4,15 @@
 
 <script setup>
 import Editor from "@toast-ui/editor";
-import { onMounted, ref } from "vue";
+import { onMounted, onUnmounted, ref } from "vue";
 
 import baseOptions from "./baseOptions.js";
+import { attachmentRenderer, attachmentUrl, scopeAttachmentLinks, unScopeAttachmentLinks } from "../../attachmentLinks.js";
 
 const props = defineProps({
   initialValue: String,
+  noteId: String,
+  viewerId: String,
   initialEditType: {
     type: String,
     default: "markdown",
@@ -26,7 +29,8 @@ onMounted(() => {
   toastEditor = new Editor({
     ...baseOptions,
     el: editorElement.value,
-    initialValue: props.initialValue,
+    initialValue: scopeAttachmentLinks(props.initialValue, props.noteId, props.viewerId),
+    customHTMLRenderer: attachmentRenderer(baseOptions.customHTMLRenderer, props.noteId, props.viewerId),
     initialEditType: props.initialEditType,
     events: {
       change: () => {
@@ -37,18 +41,21 @@ onMounted(() => {
       },
     },
     hooks: props.addImageBlobHook
-      ? { addImageBlobHook: props.addImageBlobHook }
+      ? { addImageBlobHook: (file, callback) => props.addImageBlobHook(file, (url, alt) =>
+          callback(attachmentUrl(url, props.noteId, props.viewerId), alt)) }
       : {},
   });
 });
 
 function getMarkdown() {
-  return toastEditor.getMarkdown();
+  return unScopeAttachmentLinks(toastEditor?.getMarkdown() || "", props.noteId, props.viewerId);
 }
 
 function isWysiwygMode() {
   return toastEditor.isWysiwygMode();
 }
+
+onUnmounted(() => { toastEditor?.destroy(); toastEditor = null; });
 
 defineExpose({ getMarkdown, isWysiwygMode });
 </script>

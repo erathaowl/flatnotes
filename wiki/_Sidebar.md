@@ -1,8 +1,9 @@
-**flatnotes v6.6.0**
+**flatnotes v7.0.0**
 
 - [Home](https://github.com/erathaowl/flatnotes/wiki/Home)
 - [Docker and Releases](https://github.com/erathaowl/flatnotes/wiki/Docker-and-Releases)
 - [Environment Variables](https://github.com/erathaowl/flatnotes/wiki/Environment-Variables)
+- [Multiuser and Internal Sharing](https://github.com/erathaowl/flatnotes/wiki/Multiuser-and-Internal-Sharing)
 - [Passkey Authentication](https://github.com/erathaowl/flatnotes/wiki/Passkey-Authentication)
 - [Notes and Editor](https://github.com/erathaowl/flatnotes/wiki/Notes-and-Editor)
 - [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes)

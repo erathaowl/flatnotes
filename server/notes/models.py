@@ -24,20 +24,28 @@ class Note(CustomBaseModel):
     title: str
     content: Optional[str] = Field(None)
     last_modified: float
+    id: Optional[str] = None
+    revision: Optional[str] = None
+    owner_id: Optional[str] = None
+    owner_username: Optional[str] = None
+    permission: Optional[str] = None
+    kind: str = "plain"
 
 
 class NoteUpdate(CustomBaseModel):
-    new_title: Annotated[
-        Optional[str],
+    new_title: Optional[Annotated[
+        str,
         AfterValidator(strip_whitespace),
         AfterValidator(is_valid_filename),
-    ] = Field(None)
+    ]] = Field(None)
     new_content: Optional[str] = Field(None)
+    revision: Optional[str] = None
 
 
 class SearchResult(CustomBaseModel):
     title: str
     last_modified: float
+    id: Optional[str] = None
 
     score: Optional[float] = Field(None)
     title_highlights: Optional[str] = Field(None)

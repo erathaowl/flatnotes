@@ -1,2 +1,1 @@
-v6.6.0
-# Publish optional WebAuthn passkey authentication and credential management.
+v7.0.0

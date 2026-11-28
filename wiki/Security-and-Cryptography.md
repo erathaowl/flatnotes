@@ -1,7 +1,7 @@
 # Security Model and Cryptography
 
-This document describes the implemented security boundary for protected
-notes in flatnotes 6.6.0. It is a technical design reference, not a formal
+This document describes account isolation and the security boundary for protected
+notes in flatnotes 7.0.0. It is a technical design reference, not a formal
 third-party security audit.
 
 ## Trust boundary
@@ -11,6 +11,36 @@ password-based key derivation, encryption and decryption within its own
 Web Worker. FastAPI stores opaque bytes, note identifiers, revisions and
 publication permissions; it has no routine that can decrypt an encrypted
 note and never receives that note's decryption password.
+
+## Accounts and internal authorization
+
+Authenticated installations store each user's content under an immutable user
+ID. A SQLite catalog records ownership and stable note IDs, with explicit
+`read` or `edit` grants to selected accounts. Every private request checks the
+live account and note authorization. Administrator status permits account
+management; it does not automatically authorize another user's note content.
+Server operators remain trusted because they can read plaintext files or reset
+credentials.
+
+Only an owner can rename, delete, protect or reshare a note. Internal editors can
+update ordinary Markdown and upload attachments through that shared note.
+Encrypted internal shares provide ciphertext read access; the note password must
+be communicated separately. The shared list does not reveal the encrypted title.
+Disabling either owner or recipient suspends access. Grant revocation cannot
+erase previously downloaded content or invalidate a password already known.
+
+Account passwords use Argon2id with 64 MiB memory, three iterations and one lane.
+New personal passwords require at least 12 characters; temporary passwords expire
+after 24 hours. A JWT contains the immutable account ID and token version, checked
+against live database state. Password reset, recovery and account disable revoke
+existing sessions. Cookie authenticated writes validate origin.
+
+TOTP enrollment secrets are encrypted in `.flatnotes-users.db` using Fernet and
+a purpose-specific key derived from `FLATNOTES_SECRET_KEY` through HKDF-SHA256.
+This protects a database copy only when the deployment secret remains separate.
+Losing or replacing that secret requires account-factor recovery. Enrollment
+occurs in the authenticated account page, with no secret or QR code in startup
+logs. Passkey private keys stay with their authenticators.
 
 A protected note's **title, Markdown, tags and embedded attachments**
 are encrypted. The server can still observe ciphertext length, note ID,
@@ -25,7 +55,8 @@ delivered by the server.
 ## Version 1 envelope
 
 Protected notes are stored as UTF-8 serialized JSON, named
-`{32-hex-character-id}.md.enc` under `FLATNOTES_PATH`.
+`{32-hex-character-id}.md.enc` under `FLATNOTES_PATH/users/<user-id>/`
+for authenticated installations.
 They are not binary-serialized files.
 
 Illustrative envelope structure (placeholders are not valid ciphertext):
@@ -139,6 +170,18 @@ Private attachment responses use `X-Content-Type-Options: nosniff` and
 downloads; supported raster images can remain inline. These headers reduce
 the risk of executable uploads running with the application's origin.
 
+Version 7.0.0 binds private attachment URLs to both the note and expected viewer.
+A recipient receives only that note's approved files. Editing Markdown to mention
+another owner's attachment does not expand this allowlist; an explicit owner
+content save or a file upload through the shared editor can add allowed files.
+Rename-only saves retain the existing set. Storage rejects symlink escapes and
+invalid path components.
+
+The frontend supports one active account per application path and browser
+profile. Account changes invalidate other tabs, cancel pending requests and
+discard responses from the old session. Draft keys include viewer and note IDs.
+Private responses use `Cache-Control: no-store`.
+
 Private API endpoints still require authentication in `password` or
 `totp` mode. A public Markdown link with `edit` permission deliberately
 permits anonymous content edits to that one note; encrypted public links
@@ -146,18 +189,19 @@ remain read-only.
 
 **Deployment requirement:** terminate HTTPS at a trusted reverse proxy and
 keep the backend inaccessible directly from outside that proxy. Flatnotes
-does not enforce HTTPS or HSTS itself and has no built-in login rate limiter;
-configure redirect, HSTS and per-IP login throttling at the proxy. The
+does not enforce HTTPS or HSTS itself. Password and passkey endpoints apply
+built-in request limits; configure redirect, HSTS and additional per-IP throttling
+at the proxy, with a trusted forwarded-client-IP chain. The
 browser session token remains JavaScript-accessible, so same-origin script
 injection is a relevant threat even with CSP.
 
 ## Security boundaries and limitations
 
-- **Expired public slug reuse (SEC-02):** cleanup deletes expired
-  publication metadata, including the slug reservation. A later publication
-  can reuse the URL. This accepted architectural limitation is documented
-  with the proposed persistent retired-slug registry in
-  [Publishing Notes](Publishing-Notes.md); the current cleanup is unchanged.
+- **Public slug history:** active and retired public slugs are reserved in
+  persistent storage. Expiry, manual revocation and account changes do not release
+  those reservations. Slugs already deleted by releases before 7.0.0 cannot be
+  reconstructed automatically; preserve historical metadata when that history
+  matters. See [Publishing Notes](Publishing-Notes.md).
 - **Instance read-only mode (SEC-03):** anonymous Markdown public PATCH
   returns HTTP 403, and public GET reports read-only access. Public encrypted
   links are read-only in every authentication mode.
@@ -165,6 +209,10 @@ injection is a relevant threat even with CSP.
 
 - Normal `.md` notes and their published versions are plaintext on the
   server. Do not confuse normal account authentication with encryption.
+- A file renamed outside the application receives a new private identity once
+  discovered. Replacing content at the same existing path retains that note's
+  identity and grants. Use the application to preserve identity during renames,
+  and revoke access before reusing a shared file for different material.
 - Share and Expiration settings chosen on an unsaved note are held
   locally until the first save. Neither setting requires sending a
   note's encryption password to the server.
@@ -193,4 +241,11 @@ and [API Reference](https://github.com/erathaowl/flatnotes/wiki/API-Reference).
 
 ## Optional WebAuthn account authentication
 
-Passkey authentication verifies the configured origin, RP ID, one-time challenge, authenticator signature and mandatory user verification through py_webauthn. Credential public keys are persisted separately from encrypted notes. The existing JWT and password/TOTP recovery path remain in use. Registration and revocation require fresh account credentials; revocation does not invalidate existing JWTs. Passkeys do not decrypt protected notes. See [Passkey Authentication](Passkey-Authentication.md) for the threat model and configuration.
+Passkey authentication verifies the configured origin, RP ID, one-time challenge,
+authenticator signature and mandatory user verification through py_webauthn.
+Credential public keys are bound to the account and persisted separately from
+encrypted notes. Registration and individual credential removal require fresh
+account credentials. Removing one passkey blocks its future login but retains
+existing sessions; account recovery revokes sessions and all enrolled factors.
+Passkeys do not decrypt protected notes. See
+[Passkey Authentication](Passkey-Authentication.md) for configuration.

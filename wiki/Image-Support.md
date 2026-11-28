@@ -8,9 +8,27 @@ When editing a note, add images by:
 - Dragging an image file into the editor.
 - Copying and pasting an image into the editor.
 
-The application stores uploaded files in `FLATNOTES_PATH/attachments/` (by default `/data/attachments/` in Docker). It creates this directory on startup if needed.
+Authenticated installations store uploaded files in
+`FLATNOTES_PATH/users/<user-id>/attachments/`. Fresh anonymous installations use
+`FLATNOTES_PATH/attachments/`. The application creates the directory as needed.
 
-For authenticated users, attachments are served at `/attachments/{filename}` or `/api/attachments/{filename}`. An uploaded file is independent of the Markdown note: deleting a note does not remove its attachments automatically.
+Saved private and internally shared notes load files through
+`/api/note-files/{catalogId}/{filename}?viewer={userId}`. The server checks the
+expected viewer and note authorization. The owner's unsaved-note previews use
+`/api/attachments/{filename}?viewer={userId}`. Markdown retains portable relative
+`attachments/...` references; the frontend rewrites them while rendering.
+
+An uploaded file is independent of the Markdown note: ordinary manual note
+deletion does not remove its attachments automatically.
+
+## Images in internally shared notes
+
+A recipient can read files associated with the shared note. An edit recipient
+can upload through that note's editor, which adds the new file to its permitted
+set. Typing a guessed private filename into Markdown does not grant access to
+another file in the owner's directory. An explicit owner content save can
+approve its references; renaming the note alone preserves existing permissions.
+Revoked grants stop subsequent attachment downloads.
 
 ## Images in published notes
 
@@ -20,7 +38,11 @@ Selectively published notes are accessed with `/p/{slug}`. For anonymous visitor
 /api/public/notes/{slug}/attachments/{filename}
 ```
 
-Attachments referenced by the note when first published are included in its allowlist. When the authenticated owner changes the note, the allowlist is updated. An anonymous user editing a public note cannot add previously private attachments to the allowlist, and cannot upload new files through the public editor.
+Attachments referenced by the note when first published are included in its
+allowlist. An explicit owner content save updates the allowlist; a rename-only
+save retains it. An anonymous user editing a public note cannot add previously
+private attachments to the allowlist, and cannot upload new files through the
+public editor.
 
 A filename absent from the note's allowlist returns HTTP 404. Published attachment access is revoked when the publication is removed.
 
@@ -52,7 +74,8 @@ For the complete threat model, see
 
 ## Backup
 
-Back up `attachments/` for ordinary notes, all `*.md.enc` files
-for protected notes and the SQLite publication database
-`/data/.flatnotes-publications.db`. A protected file can only
+Back up every user's `attachments/`, all `*.md.enc` files and the SQLite databases,
+including `.flatnotes-users.db` for internal grants and
+`.flatnotes-publications.db` for public grants. Preserve the deployment secret
+separately. A protected file can only
 be recovered with its encryption password. See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
