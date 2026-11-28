@@ -190,8 +190,8 @@ class DevelopmentImageCleanupTests(unittest.TestCase):
             cleanup.main()
         self.assertIn("Package not found", output.getvalue())
         self.assertEqual(request.call_args_list, [
-            call(self.package_url + "/versions?per_page=100", "test-token"),
-            call(self.multiuser_url + "/versions?per_page=100", "test-token"),
+            call(self.package_url + "/versions?per_page=100&page=1", "test-token"),
+            call(self.multiuser_url + "/versions?per_page=100&page=1", "test-token"),
         ])
 
     def test_missing_primary_package_and_authorization_errors_fail(self):
@@ -205,29 +205,98 @@ class DevelopmentImageCleanupTests(unittest.TestCase):
                 with self.assertRaises(HTTPError):
                     list(cleanup.list_versions(self.package_url, "test-token", missing_ok))
 
-    def test_pagination_stays_within_the_selected_package(self):
+    def test_pagination_uses_trusted_urls_until_an_empty_page(self):
         first = self.version([self.marker])
         second = self.version([self.marker], identifier=456)
-        next_url = self.package_url + "/versions?per_page=100&page=2"
+        canonical_url = "https://api.github.com/user/46474708/packages/container/flatnotes/versions?page=2"
         with patch.object(cleanup, "request_api", side_effect=[
-            ([first], '<' + next_url + '>; rel="next"'), ([second], ""),
+            ([first], '<' + canonical_url + '>; rel="next"'),
+            ([second], '<https://other.example/versions?page=3>; rel="next"'),
+            ([], ""),
         ]) as request:
             self.assertEqual(list(cleanup.list_versions(self.package_url, "test-token")),
                              [first, second])
-        request.assert_has_calls([
-            call(self.package_url + "/versions?per_page=100", "test-token"),
-            call(next_url, "test-token"),
+        self.assertEqual(request.call_args_list, [
+            call(self.package_url + "/versions?per_page=100&page=1", "test-token"),
+            call(self.package_url + "/versions?per_page=100&page=2", "test-token"),
+            call(self.package_url + "/versions?per_page=100&page=3", "test-token"),
         ])
-        with patch.object(cleanup, "request_api", return_value=(
-            [], '<https://other.example/versions?page=2>; rel="next"',
-        )):
-            with self.assertRaisesRegex(ValueError, "pagination"):
-                list(cleanup.list_versions(self.package_url, "test-token"))
+
+    def test_missing_link_header_does_not_stop_before_the_last_page(self):
+        first = self.version([self.marker])
+        second = self.version([self.marker], identifier=456)
+        with patch.object(cleanup, "request_api", side_effect=[
+            ([first], ""), ([second], ""), ([], ""),
+        ]) as request:
+            self.assertEqual(list(cleanup.list_versions(self.package_url, "test-token")),
+                             [first, second])
+        self.assertEqual(request.call_count, 3)
+
+    def test_deleting_candidates_cannot_shift_unread_pages(self):
+        first = self.version([self.marker])
+        second = self.version([self.marker], identifier=456)
+        remaining = [first, second]
+        deleted = []
+        listed_secondary = False
+
+        def api(url, token, method="GET"):
+            nonlocal listed_secondary
+            self.assertEqual(token, "test-token")
+            if url.startswith(self.multiuser_url + "/versions?"):
+                listed_secondary = True
+                return [], ""
+            if url.startswith(self.package_url + "/versions?"):
+                page = int(url.rsplit("=", 1)[1])
+                # Small pages expose a missed item if deletion happens mid-list.
+                return remaining[page - 1:page], ""
+            identifier = int(url.rsplit("/", 1)[1])
+            version = next(item for item in remaining if item["id"] == identifier)
+            if method == "DELETE":
+                self.assertTrue(listed_secondary)
+                remaining.remove(version)
+                deleted.append(identifier)
+                return None, ""
+            return version, ""
+
+        with (
+            patch.dict(os.environ, {**self.environment, "DRY_RUN": "false"}, clear=True),
+            patch.object(cleanup, "request_api", side_effect=api),
+            redirect_stdout(io.StringIO()),
+        ):
+            cleanup.main()
+        self.assertEqual(deleted, [123, 456])
+        self.assertEqual(remaining, [])
+
+    def test_later_listing_failure_prevents_all_deletions(self):
+        old = self.version([self.marker])
+        error = HTTPError(self.multiuser_url, 403, "Forbidden", {}, None)
+        with (
+            patch.dict(os.environ, {**self.environment, "DRY_RUN": "false"}, clear=True),
+            patch.object(cleanup, "request_api", side_effect=[
+                ([old], ""), ([], ""), error,
+            ]) as request,
+        ):
+            with self.assertRaises(HTTPError):
+                cleanup.main()
+        self.assertTrue(all(item.kwargs.get("method", "GET") == "GET"
+                            for item in request.call_args_list))
+
+    def test_invalid_page_response_fails_before_deletion(self):
+        with (
+            patch.dict(os.environ, {**self.environment, "DRY_RUN": "false"}, clear=True),
+            patch.object(cleanup, "request_api", side_effect=[
+                ([self.version([self.marker])], ""), ({"message": "Unexpected"}, ""),
+            ]) as request,
+        ):
+            with self.assertRaisesRegex(ValueError, "versions response"):
+                cleanup.main()
+        self.assertTrue(all(item.kwargs.get("method", "GET") == "GET"
+                            for item in request.call_args_list))
 
     def test_missing_later_page_is_not_treated_as_an_absent_package(self):
         next_url = self.multiuser_url + "/versions?per_page=100&page=2"
         with patch.object(cleanup, "request_api", side_effect=[
-            ([], '<' + next_url + '>; rel="next"'),
+            ([self.version(["latest"])], '<' + next_url + '>; rel="next"'),
             HTTPError(next_url, 404, "Not found", {}, None),
         ]):
             with self.assertRaises(HTTPError):
