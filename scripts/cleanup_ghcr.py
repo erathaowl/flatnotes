@@ -54,27 +54,24 @@ def request_api(url, token, method="GET"):
 
 
 def list_versions(package_url, token, missing_ok=False):
-    first_url = package_url + "/versions?per_page=100"
-    url = first_url
-    while url:
+    page = 1
+    while True:
+        # GitHub may use a different canonical route in Link headers. Keep every
+        # request on the explicitly selected package and advance numeric pages.
+        url = package_url + f"/versions?per_page=100&page={page}"
         try:
-            versions, links = request_api(url, token)
+            versions, _ = request_api(url, token)
         except HTTPError as error:
-            if missing_ok and url == first_url and error.code == 404:
+            if missing_ok and page == 1 and error.code == 404:
                 print(f"::notice::Package not found; skipping {package_url}", flush=True)
                 return
             raise
         if not isinstance(versions, list):
             raise ValueError("Unexpected package versions response")
+        if not versions:
+            return
         yield from versions
-        url = None
-        for part in links.split(","):
-            match = re.search(r'<([^>]+)>;\s*rel="next"', part)
-            if match:
-                if not match.group(1).startswith(package_url + "/versions?"):
-                    raise ValueError("Unexpected package pagination URL")
-                url = match.group(1)
-                break
+        page += 1
 
 
 def main():
@@ -94,7 +91,7 @@ def main():
         raise ValueError("DRY_RUN must be true or false")
     dry_run = dry_run_value == "true"
 
-    removed = 0
+    candidates = []
     packages = (repository.lower(), repository.lower() + "-multiuser")
     for index, package in enumerate(packages):
         package_url = package_root + quote(package, safe="")
@@ -105,20 +102,25 @@ def main():
             if type(identifier) is not int or identifier <= 0:
                 raise ValueError("Unexpected package version ID")
             version_url = package_url + f"/versions/{identifier}"
-            try:
-                current, _ = request_api(version_url, token)
-            except HTTPError as error:
-                if error.code == 404:
-                    continue
-                raise
-            if (not is_expired_development_version(current, cutoff)
-                    or current.get("id") != identifier):
+            candidates.append((package, version_url, identifier))
+
+    # Finish pagination before deletion can shift the remaining page contents.
+    removed = 0
+    for package, version_url, identifier in candidates:
+        try:
+            current, _ = request_api(version_url, token)
+        except HTTPError as error:
+            if error.code == 404:
                 continue
-            tags = current["metadata"]["container"]["tags"]
-            print(f"{'Would delete' if dry_run else 'Deleting'} {package} version {identifier}: {tags}", flush=True)
-            if not dry_run:
-                request_api(version_url, token, method="DELETE")
-            removed += 1
+            raise
+        if (not is_expired_development_version(current, cutoff)
+                or current.get("id") != identifier):
+            continue
+        tags = current["metadata"]["container"]["tags"]
+        print(f"{'Would delete' if dry_run else 'Deleting'} {package} version {identifier}: {tags}", flush=True)
+        if not dry_run:
+            request_api(version_url, token, method="DELETE")
+        removed += 1
 
     print(f"{removed} expired development image versions {'matched' if dry_run else 'deleted'}.")
 
