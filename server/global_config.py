@@ -1,6 +1,7 @@
 import sys
 from enum import Enum
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flatnotes.helpers import CustomBaseModel, get_env
 from flatnotes.logger import logger
@@ -10,6 +11,11 @@ class GlobalConfig:
     def __init__(self) -> None:
         logger.debug("Loading global config...")
         self.auth_type: AuthType = self._load_auth_type()
+        self.passkey_enabled = get_env("FLATNOTES_PASSKEY_ENABLED", default=False, cast_bool=True)
+        self.passkey_rp_id = None
+        self.passkey_origin = None
+        if self.passkey_enabled:
+            self._load_passkey_config()
         self.encryption_enabled = get_env("FLATNOTES_ENCRYPTION_ENABLED", default=False, cast_bool=True)
         self.sharing_enabled = get_env("FLATNOTES_SHARING_ENABLED", default=True, cast_bool=True)
         self.encryption_password_min_length = get_env(
@@ -37,6 +43,35 @@ class GlobalConfig:
         self.favicon_path: str | None = self._load_brand_asset(
             "FLATNOTES_FAVICON_PATH", {".ico", ".png", ".jpg", ".jpeg", ".webp", ".svg"}
         )
+
+    def _load_passkey_config(self):
+        if self.auth_type not in (AuthType.PASSWORD, AuthType.TOTP):
+            logger.error("Passkeys require password or totp authentication.")
+            sys.exit(1)
+        self.passkey_rp_id = get_env("FLATNOTES_PASSKEY_RP_ID", mandatory=True)
+        self.passkey_origin = get_env("FLATNOTES_PASSKEY_ORIGIN", mandatory=True)
+        try:
+            origin = urlsplit(self.passkey_origin)
+            host = origin.hostname
+            port = origin.port
+            valid = (
+                host == self.passkey_rp_id
+                and host is not None
+                and host.isascii()
+                and (origin.scheme == "https" or (
+                    origin.scheme == "http" and host == "localhost"
+                ))
+                and not origin.username and not origin.password
+                and not origin.path and not origin.query and not origin.fragment
+                and self.passkey_origin == f"{origin.scheme}://{host}"
+                    + (f":{port}" if port is not None else "")
+                and port != (443 if origin.scheme == "https" else 80)
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            logger.error("Invalid passkey origin or RP ID; use the exact origin hostname and HTTPS.")
+            sys.exit(1)
 
     def load_auth(self):
         if self.auth_type in (AuthType.NONE, AuthType.READ_ONLY):
@@ -147,6 +182,7 @@ class AuthType(str, Enum):
 
 class GlobalConfigResponseModel(CustomBaseModel):
     auth_type: AuthType
+    passkey_enabled: bool = False
     encryption_enabled: bool = False
     sharing_enabled: bool = True
     encryption_password_min_length: int = 12

@@ -20,3 +20,12 @@ expiration_store = ExpirationStore(publication_store)
 note_storage._sync_index_with_retry()
 expiration_store.cleanup(note_storage, encrypted_store)
 auth_deps = [Depends(auth.authenticate)] if auth else []
+
+passkey_store = None
+if global_config.passkey_enabled:
+    from flatnotes.auth.passkeys import PasskeyStore
+
+    passkey_store = PasskeyStore(
+        note_storage.storage_path, auth.username, global_config.passkey_rp_id,
+        global_config.passkey_origin, global_config.site_title,
+    )
