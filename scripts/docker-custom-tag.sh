@@ -11,7 +11,7 @@ fi
 
 # Release and production tags belong to their dedicated workflows.
 case "$tag" in
-    master|latest|sha-*|dev-*|v[0-9]*)
+    master|multiuser|singleuser|edge|latest|sha-*|dev-*|v[0-9]*|multiuser-v[0-9]*)
         echo "Reserved Docker tag: $tag" >&2
         exit 1
         ;;

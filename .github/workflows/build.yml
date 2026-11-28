@@ -4,11 +4,11 @@ on:
   push:
     branches: ['**']
   pull_request:
-    branches: [master]
+    branches: [master, multiuser]
   workflow_dispatch:
     inputs:
       custom_tag:
-        description: 'Optional Docker image tag (lowercase, development retention: 7 days)'
+        description: 'Optional development image alias; current aliases are retained'
         required: false
         type: string
         default: ''
@@ -16,11 +16,28 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   package:
     runs-on: ubuntu-24.04
+    outputs:
+      edition: ${{ steps.edition.outputs.edition }}
+      image: ${{ steps.edition.outputs.image }}
+      publish: ${{ steps.edition.outputs.publish }}
+      tags: ${{ steps.edition.outputs.tags }}
+      permanent: ${{ steps.edition.outputs.permanent }}
+      aliases: ${{ steps.edition.outputs.aliases }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Validate edition and publication destination
+        id: edition
+        env:
+          CUSTOM_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.custom_tag || '' }}
+        run: python3 scripts/edition_policy.py build
 
       - uses: actions/setup-node@v4
         with:
@@ -66,7 +83,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: flatnotes-package
+          name: flatnotes-${{ steps.edition.outputs.edition }}-package
           path: |
             dist/*.tar.gz
             dist/*.whl
@@ -82,49 +99,64 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validate optional custom image tag
-        id: custom
-        if: github.event_name == 'workflow_dispatch' && inputs.custom_tag != ''
-        env:
-          CUSTOM_TAG: ${{ inputs.custom_tag }}
-        shell: bash
-        run: echo "tag=$(bash scripts/docker-custom-tag.sh "$CUSTOM_TAG")" >> "$GITHUB_OUTPUT"
-
-      - name: Derive branch image tag
-        id: branch
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/master' && steps.custom.outputs.tag == ''
-        env:
-          BRANCH_NAME: ${{ github.ref_name }}
-        shell: bash
-        run: echo "tag=$(bash scripts/docker-branch-tag.sh "$BRANCH_NAME")" >> "$GITHUB_OUTPUT"
+      - name: Check branch head after package validation
+        id: current
+        if: needs.package.outputs.publish == 'true'
+        run: python3 scripts/edition_policy.py check-head
 
       - uses: docker/setup-buildx-action@v3
 
       - uses: docker/login-action@v3
-        if: github.event_name != 'pull_request'
+        if: needs.package.outputs.publish == 'true' && steps.current.outputs.current == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Reuse an existing immutable commit image
+        id: existing
+        if: needs.package.outputs.permanent == 'true' && steps.current.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/edition_policy.py check-build-image
+
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=raw,value=master,enable=${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && steps.custom.outputs.tag == '' }}
-            type=sha,prefix=sha-,enable=${{ github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && steps.custom.outputs.tag == '' }}
-            type=raw,value=${{ steps.branch.outputs.tag }},enable=${{ steps.branch.outputs.tag != '' }}
-            type=raw,value=dev-${{ steps.branch.outputs.tag }}-${{ github.sha }},enable=${{ steps.branch.outputs.tag != '' }}
-            type=raw,value=${{ steps.custom.outputs.tag }},enable=${{ steps.custom.outputs.tag != '' }}
-            type=raw,value=dev-${{ steps.custom.outputs.tag }}-${{ github.sha }},enable=${{ steps.custom.outputs.tag != '' }}
-            type=ref,event=pr
+          images: ${{ needs.package.outputs.image }}
+          flavor: latest=false
+          tags: ${{ needs.package.outputs.tags }}
+          labels: |
+            io.flatnotes.edition=${{ needs.package.outputs.edition }}
+            org.opencontainers.image.revision=${{ github.sha }}
 
       - uses: docker/build-push-action@v6
+        id: image
+        if: steps.existing.outputs.exists != 'true'
         with:
           context: .
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ needs.package.outputs.publish == 'true' && steps.current.outputs.current == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Recheck branch head before moving aliases
+        id: newest
+        if: needs.package.outputs.publish == 'true'
+        run: python3 scripts/edition_policy.py check-head
+
+      - name: Promote the tested digest to current branch aliases
+        if: needs.package.outputs.publish == 'true' && steps.current.outputs.current == 'true' && steps.newest.outputs.current == 'true'
+        env:
+          IMAGE_NAME: ${{ needs.package.outputs.image }}
+          IMAGE_DIGEST: ${{ steps.existing.outputs.digest || steps.image.outputs.digest }}
+          IMAGE_ALIASES: ${{ needs.package.outputs.aliases }}
+        run: |
+          tag_args=()
+          while IFS= read -r tag; do
+            if [[ -n "$tag" ]]; then
+              tag_args+=(--tag "$IMAGE_NAME:$tag")
+            fi
+          done <<< "$IMAGE_ALIASES"
+          docker buildx imagetools create "${tag_args[@]}" "$IMAGE_NAME@$IMAGE_DIGEST"

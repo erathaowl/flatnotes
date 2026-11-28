@@ -1,31 +1,38 @@
-name: Update npm lockfile
+name: Prepare npm lockfile
 
 on:
-  push:
-    branches: [master]
-    paths: [package.json]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  update:
+  prepare:
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/multiuser'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: true
+
+      - name: Verify edition
+        shell: bash
+        run: |
+          case "$GITHUB_REF_NAME:$(cat .github/edition)" in
+            master:singleuser|multiuser:multiuser) ;;
+            *) echo 'Branch and edition do not match.' >&2; exit 1 ;;
+          esac
+
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Generate lockfile and push
+
+      - name: Prepare and validate lockfile
         run: |
           npm install --package-lock-only --ignore-scripts
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json
-          if ! git diff --cached --quiet; then
-            git commit -m "build: synchronize npm dependency lockfile"
-            git push
-          fi
+          npm ci --ignore-scripts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-lockfile-${{ github.ref_name }}-${{ github.sha }}
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 14

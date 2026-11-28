@@ -1,4 +1,4 @@
-# flatnotes Wiki
+# flatnotes Single-user Wiki
 
 Complete documentation for
 [erathaowl/flatnotes](https://github.com/erathaowl/flatnotes),
@@ -13,6 +13,12 @@ See [Release notes](https://github.com/erathaowl/flatnotes/releases/tag/v6.6.0) 
 [English README](https://github.com/erathaowl/flatnotes/blob/master/README.md) ·
 [README italiano](https://github.com/erathaowl/flatnotes/blob/master/readme-it.md) ·
 [GitHub Actions](https://github.com/erathaowl/flatnotes/actions)
+
+This wiki documents the **Single-user** edition maintained on `master`.
+The [Multiuser documentation](https://github.com/erathaowl/flatnotes/blob/multiuser/wiki/Home.md)
+follows its own branch and release tags. Read
+[Editions and Releases](https://github.com/erathaowl/flatnotes/blob/master/wiki/Editions-and-Releases.md)
+for image selection, maintenance and parallel installations.
 
 ## Start here
 
@@ -106,7 +112,8 @@ and the note passwords needed for encrypted data.
 The authoritative Markdown source for these pages lives in
 [`wiki/` on master](https://github.com/erathaowl/flatnotes/tree/master/wiki).
 The [Publish Wiki workflow](https://github.com/erathaowl/flatnotes/actions/workflows/publish-wiki.yml)
-synchronizes the repository directory with this GitHub Wiki.
+synchronizes only the current `master` commit with its `singleuser` marker.
+Multiuser documentation is kept in its branch and versioned release archives.
 
 ## Optional passkey sign-in
 

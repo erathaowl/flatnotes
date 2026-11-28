@@ -1,6 +1,7 @@
-**flatnotes v6.6.0**
+**flatnotes Single-user v6.6.0**
 
 - [Home](https://github.com/erathaowl/flatnotes/wiki/Home)
+- [Editions and Releases](https://github.com/erathaowl/flatnotes/wiki/Editions-and-Releases)
 - [Docker and Releases](https://github.com/erathaowl/flatnotes/wiki/Docker-and-Releases)
 - [Environment Variables](https://github.com/erathaowl/flatnotes/wiki/Environment-Variables)
 - [Passkey Authentication](https://github.com/erathaowl/flatnotes/wiki/Passkey-Authentication)

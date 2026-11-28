@@ -4,52 +4,40 @@ on:
   push:
     tags:
       - 'v*'
-    branches:
-      - master
-    paths:
-      - '.github/release-request.txt'
+      - 'multiuser-v*'
 
 permissions:
   contents: read
+
+# Serialize publication per edition, including final latest promotion.
+concurrency:
+  group: release-${{ startsWith(github.ref_name, 'multiuser-v') && 'multiuser' || 'singleuser' }}
+  cancel-in-progress: false
 
 jobs:
   version:
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.normalize.outputs.version }}
-      tag: ${{ steps.normalize.outputs.tag }}
+      edition: ${{ steps.edition.outputs.edition }}
+      version: ${{ steps.edition.outputs.version }}
+      tag: ${{ steps.edition.outputs.tag }}
+      image: ${{ steps.edition.outputs.image }}
+      image_tag: ${{ steps.edition.outputs.image_tag }}
+      github_latest: ${{ steps.edition.outputs.github_latest }}
+      release_name: ${{ steps.edition.outputs.release_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Validate and normalize release tag
-        id: normalize
-        shell: bash
-        env:
-          RAW_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        run: |
-          if [[ -z "$RAW_TAG" ]]; then
-            RAW_TAG="$(head -n 1 .github/release-request.txt | tr -d '[:space:]')"
-          fi
-          if [[ ! "$RAW_TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            echo "Unsupported release tag: $RAW_TAG" >&2
-            exit 1
-          fi
-          version="${RAW_TAG#v}"
-          if [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]; then
-            version="${version}.0"
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Validate edition, version and stable branch ancestry
+        id: edition
+        run: python3 scripts/edition_policy.py release
 
       - name: Refuse an already published release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.normalize.outputs.tag }}
-        run: |
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $RELEASE_TAG already exists and cannot be overwritten." >&2
-            exit 1
-          fi
+        run: python3 scripts/edition_policy.py check-new-release
 
   package:
     needs: version
@@ -70,23 +58,10 @@ jobs:
       - name: Test frontend, browser cryptography and docs
         run: npm test
 
+      - name: Verify Docker tag rules
+        run: bash scripts/test-docker-tags.sh
+
       - uses: astral-sh/setup-uv@v6
-
-      - name: Check project version
-        env:
-          RELEASE_VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          python - <<'PY'
-          import os
-          import tomllib
-
-          with open("pyproject.toml", "rb") as source:
-              version = tomllib.load(source)["project"]["version"]
-          assert version == os.environ["RELEASE_VERSION"], (
-              f"Project version {version} does not match release version "
-              f"{os.environ['RELEASE_VERSION']}"
-          )
-          PY
 
       - name: Bundle frontend into Python package
         run: bash scripts/prepare-web-assets.sh
@@ -111,7 +86,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: flatnotes-release-package
+          name: flatnotes-${{ needs.version.outputs.edition }}-release-package
           path: |
             dist/*.tar.gz
             dist/*.whl
@@ -123,6 +98,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -134,15 +111,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Refuse to overwrite a versioned image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: python3 scripts/edition_policy.py check-new-image
+
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=raw,value=${{ needs.version.outputs.tag }}
-            type=raw,value=latest
+          images: ${{ needs.version.outputs.image }}
+          flavor: latest=false
+          tags: type=raw,value=${{ needs.version.outputs.image_tag }}
+          labels: |
+            io.flatnotes.edition=${{ needs.version.outputs.edition }}
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
 
       - uses: docker/build-push-action@v6
+        id: image
         with:
           context: .
           push: true
@@ -161,25 +148,67 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: flatnotes-release-package
+          name: flatnotes-${{ needs.version.outputs.edition }}-release-package
           path: dist
 
-      - name: Publish GitHub release
+      - name: Publish the edition release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ needs.version.outputs.tag }}
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_NAME: ${{ needs.version.outputs.release_name }}
         run: |
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $RELEASE_TAG already exists; published releases are immutable." >&2
-            exit 1
-          fi
+          python3 scripts/edition_policy.py check-new-release
           notes_args=(--generate-notes)
-          if [[ -f ".github/release-notes/${RELEASE_TAG}.md" ]]; then
-            notes_args=(--notes-file ".github/release-notes/${RELEASE_TAG}.md")
-          fi
+          for notes in ".github/release-notes/$RELEASE_TAG.md" ".github/release-notes/v$RELEASE_VERSION.md"; do
+            if [[ -f "$notes" ]]; then
+              notes_args=(--notes-file "$notes")
+              break
+            fi
+          done
           gh release create "$RELEASE_TAG" dist/*.tar.gz dist/*.whl \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "$RELEASE_TAG" \
+            --verify-tag \
+            --draft \
+            --title "$RELEASE_NAME" \
+            --latest=false \
             "${notes_args[@]}"
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+
+  promote:
+    needs: [version, docker, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check whether the complete release advances latest
+        id: latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: python3 scripts/edition_policy.py check-latest
+
+      - name: Promote the published digest to latest
+        if: steps.latest.outputs.promote == 'true'
+        env:
+          IMAGE_NAME: ${{ needs.version.outputs.image }}
+          IMAGE_DIGEST: ${{ needs.docker.outputs.digest }}
+        run: docker buildx imagetools create --tag "$IMAGE_NAME:latest" "$IMAGE_NAME@$IMAGE_DIGEST"
+
+      - name: Mark the current single-user release as GitHub Latest
+        if: needs.version.outputs.github_latest == 'true' && (steps.latest.outputs.promote == 'true' || steps.latest.outputs.current_version == needs.version.outputs.version)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --latest=true

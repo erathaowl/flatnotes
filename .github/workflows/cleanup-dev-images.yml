@@ -14,13 +14,18 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: ghcr-retention
+  cancel-in-progress: false
+
 jobs:
   cleanup:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Remove expired GHCR development images
+      - name: Remove superseded development images from both editions
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_OWNER_TYPE: ${{ github.event.repository.owner.type }}

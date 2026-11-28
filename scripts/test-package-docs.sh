@@ -12,6 +12,9 @@ archive_contents="$(tar -tzf "$archive")"
 for file in \
   "flatnotes/README.md" \
   "flatnotes/readme-it.md" \
+  "flatnotes/CONTRIBUTING.md" \
+  "flatnotes/EDITION" \
+  "flatnotes/wiki/Editions-and-Releases.md" \
   "flatnotes/wiki/Home.md" \
   "flatnotes/wiki/Encrypted-Notes.md" \
   "flatnotes/wiki/API-Reference.md" \
@@ -30,4 +33,11 @@ for source in wiki/*.md; do
   fi
 done
 
-echo "Application archive includes both READMEs and every wiki Markdown page."
+packaged_edition="$(tar -xOzf "$archive" flatnotes/EDITION)"
+expected_edition="$(cat .github/edition)"
+if [[ "$packaged_edition" != "$expected_edition" ]]; then
+  echo "Application archive contains the wrong edition marker." >&2
+  exit 1
+fi
+
+echo "Application archive includes edition metadata, contributor guidance and every wiki Markdown page."

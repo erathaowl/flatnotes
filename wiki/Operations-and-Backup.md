@@ -2,10 +2,10 @@
 
 ## Deployment options
 
-flatnotes 6.6.0 ships with three deployment artifacts:
+The Single-user release flatnotes 6.6.0 provides these deployment artifacts:
 
 - GHCR images `ghcr.io/erathaowl/flatnotes:v6.6.0` and `:latest`;
-  `:master` tracks the development branch.
+  `:edge` and `:master` track tested commits on the Single-user stable branch.
 - An installable Python 3.13 wheel,
   `flatnotes-6.6.0-py3-none-any.whl`, including the FastAPI
   backend, compiled Vue frontend and `flatnotes` CLI.
@@ -28,8 +28,25 @@ Run the existing JavaScript and cryptography checks with `npm test` after
 inside the project environment. The CI pipeline also runs browser smoke
 tests with Chromium, covering login, private notes, anonymous Markdown
 sharing, and the encrypted-note unlock page. After the tests pass, the Docker
-image is built on every branch; branch builds have a seven-day GHCR retention
-policy, administered by the daily cleanup workflow on `master`.
+image is built on each branch. Stable and active alias images are retained;
+only superseded images carrying a sole development marker become eligible for
+cleanup after seven days. The default-branch scheduler manages both image packages.
+See [Editions and Releases](https://github.com/erathaowl/flatnotes/wiki/Editions-and-Releases)
+for source and image policy.
+
+## Parallel editions
+
+Single-user and Multiuser installations use separate volumes, configuration and
+backups. Use different hostnames for the applications and separate virtual
+environments when installing wheels. The Single-user image keeps its existing
+`ghcr.io/erathaowl/flatnotes` name and releases independently from Multiuser.
+
+An intentional import into Multiuser starts from a coherent copy of the
+Single-user volume and required configuration. Multiuser migrates that copy to
+its own layout. Each edition then continues with its own archive; never connect
+both applications to the same live data directory. See
+[Editions and Releases](https://github.com/erathaowl/flatnotes/wiki/Editions-and-Releases)
+and the [Multiuser migration guide](https://github.com/erathaowl/flatnotes/blob/multiuser/wiki/Operations-and-Backup.md).
 
 ## Upgrading from 6.5.0 to 6.6.0
 
@@ -97,9 +114,9 @@ docker compose up -d flatnotes
 docker compose logs --tail=100 flatnotes
 ```
 
-Use a pinned tag `v6.6.0` for reproducible deployments. The
-`:master` tag is for testing and changes with each successful
-development build.
+Use a pinned tag such as `ghcr.io/erathaowl/flatnotes:v6.6.0` or record the
+image digest for exact rollback. The `:edge` and `:master` channels track current
+tested Single-user commits and may include unreleased work.
 
 A reverse proxy can expose HTTPS and forward to the container
 on port 8080. Bind the Docker port to `127.0.0.1` when the proxy

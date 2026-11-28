@@ -3,6 +3,14 @@
 Use this checklist for flatnotes 6.6.0. Avoid sharing passwords,
 authenticated tokens, or decrypted note contents when reporting bugs.
 
+## Check the selected edition
+
+Single-user deployments use `ghcr.io/erathaowl/flatnotes` and Multiuser deployments
+use `ghcr.io/erathaowl/flatnotes-multiuser`. Include the full image name, tag or
+digest when reporting a problem. The Single-user release channel remains
+independent of Multiuser publication. See
+[Editions and Releases](https://github.com/erathaowl/flatnotes/wiki/Editions-and-Releases).
+
 ## Refreshing `/encrypted` shows JSON 404
 
 The application uses Vue history-mode routes and needs FastAPI (or
@@ -12,7 +20,7 @@ Since 6.4.0 the backend registers `/encrypted` as a page URL.
 If you still receive `{"detail":"Not Found"}`, verify that your
 container really runs the updated image and that the reverse proxy
 is forwarding the route to flatnotes, rather than to another app.
-`:master` and `:v6.6.0` are separate image tags.
+`flatnotes:edge` (also `:master`) and `flatnotes:v6.6.0` are separate image tags.
 
 ## Share dialog controls are not reachable on a phone
 

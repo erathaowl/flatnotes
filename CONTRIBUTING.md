@@ -1,49 +1,55 @@
 # Contributing to flatnotes
 
-Thank you for your interest in contributing to flatnotes.
+This repository maintains Single-user and Multiuser editions. Choose the edition
+before changing code or reporting a problem. Include its branch or release tag,
+the deployment method and a reproducible example. Keep passwords, session tokens
+and private note contents out of reports.
 
-At this time, **pull requests are disabled**. I really appreciate that people care enough about the project to want to improve it, so I want to explain why this is the case and how I’m approaching development.
+## Choose the target
 
-## Project principles
+| Edition | Start from | Pull request target |
+| --- | --- | --- |
+| Single-user | `master` | `master` |
+| Multiuser | `multiuser` | `multiuser` |
 
-flatnotes is designed to be a **distraction-free** note‑taking app that puts your content first. A key principle of this is to avoid feature bloat and keep the app predictable and lightweight. Sticking to these principles often means saying “no” to new features, even good ones.
+A topic branch inherits `.github/edition` from its stable branch. Preserve that
+marker. Cross-edition PRs between the two stable branches fail the edition check.
+Opening a PR or publishing a release remains a maintainer decision; preparing a
+change does not authorize either action.
 
-## Why pull requests are disabled
+## Keep changes focused
 
-There are two main reasons:
+Understand the existing execution path and reuse project conventions. Prefer
+small fixes and existing dependencies. Add tests for authorization, data
+migration, concurrency or release-policy behavior when a change affects them.
+Avoid unrelated refactoring in a fix intended for both editions.
 
-1. **Maintaining the project’s direction**  
-  To keep flatnotes simple and consistent with its original design principles, I need to be very deliberate about any changes that go in. Reviewing and aligning external contributions with this vision can take a lot of time and discussion.
+A shared fix is ported as a focused commit, with `git cherry-pick -x` when it
+applies directly. Test the result independently on the destination edition.
+Track the status of each affected edition, especially for security fixes.
+Application histories stay separate; shared infrastructure changes can be
+applied as targeted commits on both lines.
 
-2. **Limited personal time**  
-  I don’t have a lot of free time to work on flatnotes. The time I do have, I want to spend on:
-  
-   - Maintenance  
-   - Bug fixing  
-   - Keeping existing features stable and reliable  
+## Validation
 
-  Managing and reviewing pull requests (even good ones) is often more time‑consuming than implementing small, focused changes myself.
+The Build workflow validates frontend, backend, browser, wheel and application
+archive behavior before Docker publication. Run the checks relevant to a change
+locally and rely on the full CI gates for its final commit. Dependency changes
+include both package metadata and lockfiles. **Prepare npm lockfile** supplies
+an artifact for review and leaves the normal commit/CI process in place. Stable
+SHA images are reused after edition and revision checks; refreshing their base
+images requires a new commit.
 
-Because of this, I’ve decided that for now it’s best to **disable pull requests** and keep development tightly scoped.
+Release tags, versioned images and published assets are preserved. New releases
+follow the edition-specific tag and image policy in
+[Editions and Releases](wiki/Editions-and-Releases.md). Keep documentation with
+the corresponding edition and use relative links inside `wiki/`.
 
-## How you can still help
+The [repository protection definitions](https://github.com/erathaowl/flatnotes/blob/master/.github/rulesets/README.md)
+require activation by an authenticated administrator. Check the live settings
+when reviewing repository access or release permissions.
 
-Even though PRs are disabled, there are still ways you can support the project:
+## Project origin and license
 
-- **Report bugs**  
-  Clear, reproducible bug reports are extremely helpful and directly support the maintenance focus of the project.
-
-- **Share feedback**  
-  While I’m not looking to add lots of new features, feedback on existing behaviour, usability issues and suggestion are still valuable.
-
-- **Use and share flatnotes**  
-  Simply using the app and recommending it to others helps keep the project alive and motivates further maintenance.
-
-- **Sponsorship**  
-  If you find flatnotes useful, sponsoring the project is a great way to show support and helps justify the time I spend maintaining it.
-
-## Thank you
-
-I’m genuinely grateful to anyone who takes the time to engage with flatnotes, whether by using it, reporting issues, or just expressing interest in contributing. Even though I’m not accepting pull requests at this time, that interest means a lot and helps keep the project going.
-
-Thank you for your understanding.
+This fork derives from [dullage/flatnotes](https://github.com/dullage/flatnotes).
+Preserve the attribution and license notices in [LICENSE](LICENSE).

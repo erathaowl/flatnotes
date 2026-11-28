@@ -2,11 +2,25 @@
   <img src="docs/logo.svg" alt="flatnotes" width="300">
 </p>
 
-# flatnotes
+# flatnotes Single-user
 
 Applicazione self-hosted per prendere appunti in Markdown, con ricerca, tag, personalizzazione grafica e pubblicazione selettiva delle note. Le note ordinarie rimangono file `.md`; quelle protette vengono salvate in file `.md.enc` cifrati e decifrati soltanto nel browser. Whoosh indicizza le note ordinarie e SQLite conserva i metadati di pubblicazione.
 
 [English README](README.md) · [Documentazione / Wiki](wiki/Home.md) · [Immagini Docker](https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes) · [Release](https://github.com/erathaowl/flatnotes/releases)
+
+## Edizioni mantenute
+
+Questo branch contiene l'edizione **Single-user**, mantenuta su `master` con
+l'immagine `ghcr.io/erathaowl/flatnotes` e i tag di rilascio `vX.Y.Z`.
+L'[edizione Multiuser](https://github.com/erathaowl/flatnotes/tree/multiuser)
+prosegue separatamente su `multiuser` e usa `ghcr.io/erathaowl/flatnotes-multiuser`.
+Ogni edizione mantiene i propri rilasci e il proprio volume dati.
+
+I tag `flatnotes:edge` e `:master` indicano la build verificata del branch.
+Per la produzione scegli una versione pubblicata o un digest preciso;
+`flatnotes:latest` continua a seguire le release Single-user.
+La guida [Editions and Releases](wiki/Editions-and-Releases.md) descrive branch,
+conservazione delle immagini, correzioni condivise e installazioni parallele.
 
 ## Funzionalità
 
@@ -98,7 +112,7 @@ Prepara un file `.env` contenente `FLATNOTES_PASSWORD` e `FLATNOTES_SECRET_KEY`,
 docker compose up -d
 ```
 
-Apri `http://localhost:8080`. Tutte le note e i metadati di pubblicazione sono persistenti nella cartella `./data`. L'esempio utilizza la versione stabile `:v6.6.0`; `:latest` indica l'ultima release pubblicata, mentre `:master` è destinato ai test dei commit più recenti del branch principale.
+Apri `http://localhost:8080`. Tutte le note e i metadati di pubblicazione sono persistenti nella cartella `./data`. L'esempio utilizza la versione stabile `flatnotes:v6.6.0`. Nella stessa immagine, `:latest` segue le release Single-user; `:edge` e `:master` seguono le build verificate del branch stabile Single-user.
 
 Maggiori informazioni: [Docker e release](wiki/Docker-and-Releases.md) e [variabili d'ambiente](wiki/Environment-Variables.md).
 
@@ -251,22 +265,37 @@ i flussi applicativi con Chromium (incluso il modale Share su schermi mobili) e
 controlla il wheel e l'archivio applicativo. La build Docker parte soltanto
 dopo il successo dei test. Le pull request compilano Docker senza pubblicarlo.
 
-I push su `master` pubblicano `:master` e `:sha-<commit>`. Gli altri branch
-pubblicano immagini temporanee con il nome del branch; un workflow giornaliero
-elimina le versioni di sviluppo più vecchie di sette giorni. Il comando manuale
-**Build** accetta il parametro facoltativo `custom_tag`: lasciandolo vuoto
-restano i tag automatici. Anche i tag personalizzati scadono dopo sette giorni.
-Per permessi e regole di pulizia consulta
-[Docker e release](wiki/Docker-and-Releases.md).
+Il file `.github/edition` identifica l'edizione e il relativo canale.
+Le build riuscite del commit corrente su `master` pubblicano `flatnotes:edge`,
+`:master` e `:sha-<full-commit-sha>`. Le esecuzioni successive riutilizzano
+l'immagine SHA dopo averne verificato edizione e revisione. Per aggiornare
+l'immagine base o le dipendenze serve un nuovo commit. Gli alias mobili vengono
+aggiornati dopo una verifica del commit corrente del branch al termine della build.
+I branch di lavoro e le build manuali personalizzate pubblicano tag di sviluppo
+nell'immagine della propria edizione. La pulizia conserva gli alias attivi e le
+immagini stabili o versionate; diventano eliminabili dopo sette giorni soltanto
+le vecchie immagini rimaste con il solo marcatore di sviluppo.
 
-Un tag di versione `vX.Y.Z` (oppure una modifica a
-`.github/release-request.txt` su `master`) pubblica l'immagine versionata,
-aggiorna `:latest` e crea una [GitHub Release](https://github.com/erathaowl/flatnotes/releases)
-con archivio applicativo e wheel. Le release pubblicate sono immutabili.
+Il tag Git esplicito `vX.Y.Z` avvia un rilascio Single-user. Il workflow
+controlla edizione, provenienza e versione, rifiuta la sovrascrittura di release
+o immagini versionate esistenti e aggiorna il relativo `:latest` quando la
+release GitHub e i suoi allegati sono pubblici, rispettando l'ordine delle versioni.
+I tag `multiuser-vX.Y.Z` pubblicano nell'immagine
+Multiuser e mantengono l'etichetta **Latest** di GitHub sulla Single-user.
+I push ai branch e gli aggiornamenti di versione eseguono verifiche e build
+senza creare una release.
+
+Per i dettagli consulta [Docker and Releases](wiki/Docker-and-Releases.md)
+e [Editions and Releases](wiki/Editions-and-Releases.md).
 
 ## Documentazione e licenza
 
-Le pagine della wiki sono disponibili nella directory [`wiki/`](wiki/Home.md), versionate con il codice. Sono sincronizzate con la [Wiki GitHub del fork](https://github.com/erathaowl/flatnotes/wiki) tramite GitHub Actions. Consulta anche [CONTRIBUTING.md](CONTRIBUTING.md) e [LICENSE](LICENSE).
+La [documentazione Single-user](wiki/Home.md) segue il branch e i tag di rilascio
+ed è inclusa negli archivi applicativi. La
+[Wiki GitHub](https://github.com/erathaowl/flatnotes/wiki) viene aggiornata soltanto
+dal commit corrente di `master` con il marcatore `singleuser`; le pagine Multiuser
+restano nel proprio branch e nei relativi tag.
+Consulta anche [CONTRIBUTING.md](CONTRIBUTING.md) e [LICENSE](LICENSE).
 
 Questo fork deriva da [flatnotes](https://github.com/dullage/flatnotes) e utilizza [Whoosh](https://whoosh.readthedocs.io/) e [TOAST UI Editor](https://ui.toast.com/tui-editor).
 

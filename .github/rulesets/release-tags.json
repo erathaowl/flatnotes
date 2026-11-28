@@ -1,0 +1,16 @@
+{
+  "name": "Preserve edition release tags",
+  "target": "tag",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/tags/v*", "refs/tags/multiuser-v*"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {"type": "deletion"},
+    {"type": "update", "parameters": {"update_allows_fetch_and_merge": false}}
+  ]
+}

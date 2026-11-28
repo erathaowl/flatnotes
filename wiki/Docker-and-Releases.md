@@ -1,5 +1,10 @@
 # Docker and Releases
 
+This page documents the **Single-user** edition, currently released as 6.6.0.
+It remains on `master` with the `ghcr.io/erathaowl/flatnotes` image.
+The separate Multiuser image and branch are described in
+[Editions and Releases](https://github.com/erathaowl/flatnotes/wiki/Editions-and-Releases).
+
 ## Python wheel
 
 Download the `flatnotes-6.6.0-py3-none-any.whl` asset from the
@@ -42,68 +47,60 @@ Argon2id WebAssembly module for in-browser key derivation.
 
 See [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes).
 
-## Container image
+## Container image and channels
 
-This fork publishes images in GitHub Container Registry:
+The Single-user image keeps its existing GHCR package:
 
 ```text
 ghcr.io/erathaowl/flatnotes
 ```
 
-The `master` tag is updated after pushes to the primary branch, once the
-full test and packaging job has passed. Tagged Git releases generate versioned
-images and update `latest`. Versioned images are preferable for reproducible
-deployments once releases exist.
+| Tag | Purpose |
+| --- | --- |
+| `vX.Y.Z` | A tested, explicitly published Single-user release |
+| `latest` | Latest published Single-user release |
+| `edge` | Current tested commit on the `master` stable branch |
+| `master` | Alias for the current tested stable-branch build |
+| `sha-<full-commit-sha>` | Build identified by its full source commit |
+| `<branch-tag>` or `<custom-tag>` | Active development build |
 
-Each development branch also publishes a disposable image after passing all
-tests. For example, a `testing` branch publishes
-`ghcr.io/erathaowl/flatnotes:testing`. Branch names incompatible with Docker
-tags (such as `feature/login`) are normalized and receive a short hash suffix
-to prevent collisions. Names reserved for releases and production are prefixed
-with `branch-`.
+An existing full-SHA image is reused by digest after checking its edition and
+source-revision labels. Base image or dependency refreshes require a new commit.
+Moving aliases update only after a fresh branch-HEAD check following the build.
 
-Each development image additionally receives an internal
-`dev-<branch-tag>-<40-character-commit-sha>` tag to identify its GHCR package
-version for retention. A daily cleanup job deletes development image versions
-**at least seven days old**, including the current branch tag if the branch
-has had no fresh build. Cleanup may happen up to approximately one day after
-the seven-day deadline. It never selects versions tagged `master`, `latest`,
-`sha-...`, or a release tag.
+Use a released version or image digest for production. `edge` can include work
+awaiting a version release. Stable images have no automatic expiry.
+Multiuser builds and releases use `ghcr.io/erathaowl/flatnotes-multiuser`; their
+publication leaves this image's release channel unchanged.
 
-### Manually tagged Docker builds
+### Development builds and retention
 
-Open **Actions → Build → Run workflow**, select a branch and optionally enter
-`custom_tag` (for example, `test-build`). If omitted, the workflow uses the
-normal `master`/SHA or branch-specific tags. When provided, the custom tag
-**replaces** the default publishing tags for that run:
+Topic branches inherit the edition marker and publish into that edition's image
+namespace. Their alias is accompanied by
+`dev-<branch-tag>-<full-commit-sha>`. Branch names incompatible with Docker tags
+are normalized and receive a short hash suffix to prevent collisions.
 
-```text
-ghcr.io/erathaowl/flatnotes:test-build
-```
+**Build → Run workflow** accepts an optional `custom_tag`, such as `test-build`.
+A custom build uses that alias and a development marker instead of stable branch
+tags. Reserved stable and version names are rejected. Pull requests build Docker
+without publishing images.
 
-Custom tags must contain 1-80 lowercase letters, digits, underscores, dots or
-hyphens and start with a letter, digit or underscore. The reserved names
-`master`, `latest`, `sha-*`, `dev-*`, and version tags starting with
-`v` followed by a digit are rejected. Manual custom builds receive an
-internal `dev-test-build-<commit-sha>` marker and are cleaned up under the
-same **seven-day development-image retention policy**, even when manually
-triggered from `master`. Pull requests still build Docker without publishing.
+The daily cleanup on `master` covers both edition packages. It removes only
+images at least seven days old whose sole remaining tag is a valid development
+marker. Active branch/custom aliases, versioned releases, `latest`, `edge` and
+SHA tags are retained. A candidate is checked again immediately before deletion.
+Manual cleanup defaults to dry run. Package permissions must permit the requested
+operation; permission failures are reported.
 
-The cleanup uses the package-version REST API and requires the repository's
-`GITHUB_TOKEN` to have **admin access to the GHCR package**. If deletion
-fails with HTTP 403, grant this repository Actions admin access from the
-package settings. Automatic schedules run only from the repository's default
-branch (`master`). The workflow is installed there and runs daily at 04:17 UTC.
-A manual run defaults to dry-run mode. Always verify cleanup permissions and
-review a dry-run before relying on automatic retention.
+See [Editions and Releases](https://github.com/erathaowl/flatnotes/wiki/Editions-and-Releases)
+for the complete image protection rules, branch targets and maintenance policy.
 
 ## Validation before publication
 
-The Build workflow runs `npm test`, the Python unit suite, real Chromium
-browser smoke tests (including a compact mobile Share dialog), and clean wheel
-and application-bundle checks. The Docker job depends on the successful
-`package` job. Pull requests build the image without publishing it; branch
-pushes upload disposable images only after the checks succeed.
+Build runs JavaScript and Python tests, Chromium browser checks, clean wheel
+installation and application-archive verification. The Docker job depends on
+those checks. Edition checks prevent a branch or PR from selecting the other
+edition's stable destination. A stale build cannot move a stable-branch alias.
 
 ## Docker Compose installation
 
@@ -153,27 +150,41 @@ docker run -d --name flatnotes \
   ghcr.io/erathaowl/flatnotes:v6.6.0
 ```
 
-## CI/CD
+## CI/CD and explicit releases
 
 | Workflow | Trigger | Output |
 | --- | --- | --- |
-| Build | Push to any branch, pull request targeting `master`, manual run | Frontend, Python, browser tests, application archive and wheel; Docker built after successful tests |
-| Cleanup Development Images | Daily schedule on `master`, or manual dry-run | Delete only GHCR development image versions older than seven days |
-| Release | Version tag or release-request file update on `master` | GitHub Release archive, Python wheel, and GHCR image |
+| Build | Branch push, PR targeting `master` or `multiuser`, manual run | Tests, wheel/archive, and edition-specific Docker builds |
+| Release | Explicit `vX.Y.Z` or `multiuser-vX.Y.Z` Git tag | Verified edition release and its dedicated image channel |
+| Cleanup Development Images | Schedule on `master`, manual dry run | Remove only superseded sole-marker development versions |
+| Publish Wiki | Current `master` with the `singleuser` marker | Single-user GitHub Wiki |
+| Prepare npm lockfile | Manual run on a stable branch | Lockfile artifact for review; no bot commit |
 
-On `master`, successful builds publish `:master` and `:sha-<commit>`.
-On other branches, successful builds publish `:<branch-tag>` and an internal
-`:dev-<branch-tag>-<commit>` marker. Manual runs may replace these tags with
-an optional `custom_tag`, subject to the same seven-day cleanup. Pull requests
-build the Docker image without pushing to GHCR. No Docker build runs until
-package tests have passed.
+A Single-user release uses a strict tag such as `v6.6.1`. The workflow checks the
+tag prefix, edition marker, source-branch ancestry and version metadata. After
+the tests, publication proceeds from the versioned image to a draft GitHub
+release with its assets, then the public release. The image's `latest` alias is
+promoted last, preserving version order. Existing published versions remain
+unchanged. A failed final promotion may be rerun; inspect existing artifacts
+before retrying. If version-publication guards block a retry, publish a corrected
+new version.
+Branch pushes and version edits alone do not create a release. Previously
+published tags, including `v6.6.0`, retain their names and contents.
 
-Release tags `vX.Y` are normalized to `vX.Y.0` for the published image and release name. The release workflow builds and tests the code, pushes `:vX.Y.Z` and `:latest` to GHCR, and attaches a `.tar.gz` application bundle and installable Python wheel to the GitHub Release. The bundle includes compiled frontend assets, Python backend sources,
-English and Italian READMEs, branding reference files and the complete
-`wiki/` documentation directory. It can be installed using the locked
-`uv` dependencies. It is not a Python wheel.
+GitHub release titles identify the edition. Single-user releases remain eligible
+for GitHub's global Latest selection; Multiuser releases use `--latest=false`.
+Release notes live at `.github/release-notes/v<version>.md` on the selected line.
 
-See [GitHub Actions](https://github.com/erathaowl/flatnotes/actions), [GHCR image](https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes), and [Releases](https://github.com/erathaowl/flatnotes/releases).
+Each release contains `flatnotes-<version>-py3-none-any.whl` and
+`flatnotes-<version>.tar.gz`. New application archives include the compiled
+frontend, Python sources, both READMEs, contribution guide, edition marker and
+all Markdown documentation. Existing published archives remain unchanged.
+The wheel already contains the frontend and is installed into a dedicated
+Python environment.
+
+See [GitHub Actions](https://github.com/erathaowl/flatnotes/actions),
+[Single-user images](https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes)
+and [Releases](https://github.com/erathaowl/flatnotes/releases).
 
 ## Editor behavior
 
@@ -185,7 +196,7 @@ unsaved ordinary draft without intermediate plaintext storage.
 See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
 
 Production deployments should pin the released Docker image
-instead of using `:master`. The wheel and application archive
+instead of using `:edge` or `:master`. The wheel and application archive
 are published after the release workflow's tests succeed.
 
 ## Updating
