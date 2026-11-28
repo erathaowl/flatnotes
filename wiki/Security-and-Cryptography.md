@@ -236,8 +236,8 @@ injection is a relevant threat even with CSP.
   treats its own `localhost` specially, but an HTTP LAN IP is generally
   not a secure context.
 
-See [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes), [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup)
-and [API Reference](https://github.com/erathaowl/flatnotes/wiki/API-Reference).
+See [Encrypted Notes](Encrypted-Notes.md), [Operations and Backup](Operations-and-Backup.md)
+and [API Reference](API-Reference.md).
 
 ## Optional WebAuthn account authentication
 

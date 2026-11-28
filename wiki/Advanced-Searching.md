@@ -11,7 +11,7 @@ contents or titles. Visit `/encrypted` to list opaque protected-note
 identifiers, then unlock a note locally to view its title.
 
 Public `/p/{slug}` pages do not expose the private global search
-interface. See [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes)
+interface. See [Encrypted Notes](Encrypted-Notes.md)
 for the encrypted workflow.
 
 ## AND and OR searches
@@ -48,4 +48,4 @@ tags:work AND last_modified:[20220101 to 20220131]
 
 Tag shortcuts are supported: `#work` matches `tags:work`. Use `*` to list all notes, or `NOT tags:*` to find untagged notes.
 
-See [Tagging](https://github.com/erathaowl/flatnotes/wiki/Tagging) and [Home](https://github.com/erathaowl/flatnotes/wiki/Home).
+See [Tagging](Tagging.md) and [Home](Home.md).

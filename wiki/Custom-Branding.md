@@ -33,7 +33,7 @@ With a persistent volume at `./data:/data`, store the files in `./data/branding/
 ```yaml
 services:
   flatnotes:
-    image: ghcr.io/erathaowl/flatnotes:v7.0.0
+    image: ghcr.io/erathaowl/flatnotes-multiuser:v7.0.0
     environment:
       FLATNOTES_SITE_TITLE: "My Notes"
       FLATNOTES_LOGO_PATH: "/data/branding/logo.svg"
@@ -63,7 +63,7 @@ For a transparent logo, prefer SVG or transparent PNG. The frontend sizes the lo
 A restart is required after changing the environment variables.
 On Docker, keep assets in a persistent mounted volume and specify
 their absolute *container* paths; host-only paths are not visible
-to the container. See [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup)
+to the container. See [Operations and Backup](Operations-and-Backup.md)
 for the deployment directory layout.
 
-Related: [Environment Variables](https://github.com/erathaowl/flatnotes/wiki/Environment-Variables) and [Docker and Releases](https://github.com/erathaowl/flatnotes/wiki/Docker-and-Releases).
+Related: [Environment Variables](Environment-Variables.md) and [Docker and Releases](Docker-and-Releases.md).

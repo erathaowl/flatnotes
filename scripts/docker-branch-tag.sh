@@ -15,7 +15,7 @@ fi
 
 # Development branches must never overwrite production or release tags.
 case "$tag" in
-    master|latest|sha-*|dev-*|v[0-9]*) tag="branch-$tag" ;;
+    master|multiuser|singleuser|edge|latest|sha-*|dev-*|v[0-9]*|multiuser-v[0-9]*) tag="branch-$tag" ;;
 esac
 
 printf '%s\n' "$tag"

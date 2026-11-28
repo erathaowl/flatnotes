@@ -1,4 +1,4 @@
-# flatnotes Wiki
+# flatnotes Multiuser Documentation
 
 Complete documentation for
 [erathaowl/flatnotes](https://github.com/erathaowl/flatnotes),
@@ -6,49 +6,54 @@ a self-hosted Markdown note-taking application with optional
 browser-only encryption, administrator-managed accounts, internal sharing, publication, attachments,
 full-text search and custom branding.
 
-**Documentation version: 7.0.0.** This version adds private user workspaces,
+**Edition: Multiuser. Documentation version: 7.0.0.** This version adds private user workspaces,
 administrator-managed accounts and authenticated sharing with selected people.
-See the [7.0.0 release notes](https://github.com/erathaowl/flatnotes/blob/master/.github/release-notes/v7.0.0.md)
+See the [7.0.0 release notes](../.github/release-notes/v7.0.0.md)
 for changes and upgrade guidance. Published packages are listed under
 [Releases](https://github.com/erathaowl/flatnotes/releases).
-[English README](https://github.com/erathaowl/flatnotes/blob/master/README.md) ·
-[README italiano](https://github.com/erathaowl/flatnotes/blob/master/readme-it.md) ·
+[English README](../README.md) ·
+[README italiano](../readme-it.md) ·
 [GitHub Actions](https://github.com/erathaowl/flatnotes/actions)
+
+The Single-user edition continues on `master`. This documentation follows
+`multiuser` and its `multiuser-vX.Y.Z` release tags. Read
+[Editions and Releases](Editions-and-Releases.md) before choosing an image,
+reporting a bug or maintaining both installations.
 
 ## Start here
 
-1. [Docker and Releases](https://github.com/erathaowl/flatnotes/wiki/Docker-and-Releases):
+1. [Docker and Releases](Docker-and-Releases.md):
    install with Docker Compose, wheel or an application archive.
-2. [Environment Variables](https://github.com/erathaowl/flatnotes/wiki/Environment-Variables):
+2. [Environment Variables](Environment-Variables.md):
    authentication, optional encryption, password policies and sharing flags.
-3. [Multiuser and Internal Sharing](https://github.com/erathaowl/flatnotes/wiki/Multiuser-and-Internal-Sharing):
+3. [Multiuser and Internal Sharing](Multiuser-and-Internal-Sharing.md):
    create accounts, share with named recipients and recover access.
-4. [Notes and Editor](https://github.com/erathaowl/flatnotes/wiki/Notes-and-Editor):
+4. [Notes and Editor](Notes-and-Editor.md):
    create, edit, search, protect and export notes.
-5. [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes):
+5. [Encrypted Notes](Encrypted-Notes.md):
    protect an existing note, unlock, share, attach files and delete.
-6. [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes):
+6. [Publishing Notes](Publishing-Notes.md):
    publish encrypted notes read-only and optionally editable Markdown links.
-7. [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup):
+7. [Operations and Backup](Operations-and-Backup.md):
    upgrade safely and preserve persistent files.
 
 Expiration is configured inside Share and only affects its public link.
 An unchecked-by-default auto-delete option can also delete the original
 note at expiration. See
-[Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+[Publishing Notes](Publishing-Notes.md).
 
 ## Reference and advanced topics
 
 | Page | Description |
 | --- | --- |
-| [Security and Cryptography](https://github.com/erathaowl/flatnotes/wiki/Security-and-Cryptography) | Threat model, key hierarchy, Argon2id, AES-GCM and encrypted envelope |
-| [API Reference](https://github.com/erathaowl/flatnotes/wiki/API-Reference) | REST routes for ordinary, public and encrypted notes |
-| [Image Support](https://github.com/erathaowl/flatnotes/wiki/Image-Support) | Ordinary attachments, encrypted embedded files and limits |
-| [Advanced Searching](https://github.com/erathaowl/flatnotes/wiki/Advanced-Searching) | Whoosh query syntax and fields |
-| [Tagging](https://github.com/erathaowl/flatnotes/wiki/Tagging) | Hashtags, filtering and encrypted-note limitations |
-| [Keyboard Shortcuts](https://github.com/erathaowl/flatnotes/wiki/Keyboard-Shortcuts) | Navigation and editor key combinations |
-| [Custom Branding](https://github.com/erathaowl/flatnotes/wiki/Custom-Branding) | Site title, logo and favicon |
-| [Troubleshooting](https://github.com/erathaowl/flatnotes/wiki/Troubleshooting) | Direct URLs, browser crypto, passwords, sharing and saves |
+| [Security and Cryptography](Security-and-Cryptography.md) | Threat model, key hierarchy, Argon2id, AES-GCM and encrypted envelope |
+| [API Reference](API-Reference.md) | REST routes for ordinary, public and encrypted notes |
+| [Image Support](Image-Support.md) | Ordinary attachments, encrypted embedded files and limits |
+| [Advanced Searching](Advanced-Searching.md) | Whoosh query syntax and fields |
+| [Tagging](Tagging.md) | Hashtags, filtering and encrypted-note limitations |
+| [Keyboard Shortcuts](Keyboard-Shortcuts.md) | Navigation and editor key combinations |
+| [Custom Branding](Custom-Branding.md) | Site title, logo and favicon |
+| [Troubleshooting](Troubleshooting.md) | Direct URLs, browser crypto, passwords, sharing and saves |
 
 ## How the application stores notes
 
@@ -113,10 +118,12 @@ and the note passwords needed for encrypted data. For rollback across the
 
 ## Documentation maintenance
 
-The authoritative Markdown source for these pages lives in
-[`wiki/` on master](https://github.com/erathaowl/flatnotes/tree/master/wiki).
-The [Publish Wiki workflow](https://github.com/erathaowl/flatnotes/actions/workflows/publish-wiki.yml)
-synchronizes the repository directory with this GitHub Wiki.
+The authoritative Multiuser pages live in
+[`wiki/` on multiuser](https://github.com/erathaowl/flatnotes/tree/multiuser/wiki)
+and in each Multiuser release tag. Relative links preserve that selected version.
+Application archives include these pages. The published
+[GitHub Wiki](https://github.com/erathaowl/flatnotes/wiki) serves Single-user and
+is synchronized only from the current `master` branch.
 
 ## Optional passkey sign-in
 

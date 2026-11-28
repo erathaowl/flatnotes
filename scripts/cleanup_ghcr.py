@@ -1,9 +1,10 @@
-"""Remove GHCR development image versions older than seven days."""
+"""Remove expired, superseded development images from both edition packages."""
 
 import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
@@ -12,21 +13,23 @@ RETENTION_DAYS = 7
 
 
 def is_expired_development_version(version, cutoff):
-    tags = version.get("metadata", {}).get("container", {}).get("tags", [])
-    if not isinstance(tags, list):
+    if not isinstance(version, dict):
         return False
-
-    markers = [(tag, DEV_TAG.fullmatch(tag)) for tag in tags]
-    markers = [(tag, match) for tag, match in markers if match]
-    if len(markers) != 1:
+    metadata = version.get("metadata")
+    if not isinstance(metadata, dict):
         return False
-
-    marker, match = markers[0]
-    branch_tag = match.group(1)
-    if any(tag not in (marker, branch_tag) for tag in tags):
+    container = metadata.get("container")
+    if not isinstance(container, dict):
+        return False
+    tags = container.get("tags")
+    # A moving alias still identifies a live build. Unknown tags also protect it.
+    if (not isinstance(tags, list) or len(tags) != 1
+            or not isinstance(tags[0], str) or not DEV_TAG.fullmatch(tags[0])):
         return False
 
     created_at = version.get("created_at", "")
+    if not isinstance(created_at, str):
+        return False
     try:
         created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
     except (TypeError, ValueError):
@@ -50,10 +53,19 @@ def request_api(url, token, method="GET"):
     return json.loads(body) if body else None, links
 
 
-def list_versions(package_url, token):
-    url = package_url + "/versions?per_page=100"
+def list_versions(package_url, token, missing_ok=False):
+    first_url = package_url + "/versions?per_page=100"
+    url = first_url
     while url:
-        versions, links = request_api(url, token)
+        try:
+            versions, links = request_api(url, token)
+        except HTTPError as error:
+            if missing_ok and url == first_url and error.code == 404:
+                print(f"::notice::Package not found; skipping {package_url}", flush=True)
+                return
+            raise
+        if not isinstance(versions, list):
+            raise ValueError("Unexpected package versions response")
         yield from versions
         url = None
         for part in links.split(","):
@@ -67,28 +79,46 @@ def list_versions(package_url, token):
 
 def main():
     token = os.environ["GH_TOKEN"]
-    owner, package = os.environ["GITHUB_REPOSITORY"].split("/", 1)
+    owner, repository = os.environ["GITHUB_REPOSITORY"].split("/", 1)
     owner_type = os.environ["GHCR_OWNER_TYPE"]
     if owner_type not in ("User", "Organization"):
         raise ValueError("Unknown GitHub package owner type")
     prefix = "users" if owner_type == "User" else "orgs"
-    package_url = (
+    package_root = (
         "https://api.github.com/" + prefix + "/" + quote(owner, safe="")
-        + "/packages/container/" + quote(package, safe="")
+        + "/packages/container/"
     )
     cutoff = datetime.now(timezone.utc) - timedelta(days=RETENTION_DAYS)
-    dry_run = os.getenv("DRY_RUN", "false").lower() == "true"
+    dry_run_value = os.getenv("DRY_RUN", "true").lower()
+    if dry_run_value not in ("true", "false"):
+        raise ValueError("DRY_RUN must be true or false")
+    dry_run = dry_run_value == "true"
 
     removed = 0
-    for version in list_versions(package_url, token):
-        if not is_expired_development_version(version, cutoff):
-            continue
-        tags = version["metadata"]["container"]["tags"]
-        identifier = version["id"]
-        print(f"{'Would delete' if dry_run else 'Deleting'} GHCR version {identifier}: {tags}", flush=True)
-        if not dry_run:
-            request_api(package_url + f"/versions/{identifier}", token, method="DELETE")
-        removed += 1
+    packages = (repository.lower(), repository.lower() + "-multiuser")
+    for index, package in enumerate(packages):
+        package_url = package_root + quote(package, safe="")
+        for version in list_versions(package_url, token, missing_ok=index == 1):
+            if not is_expired_development_version(version, cutoff):
+                continue
+            identifier = version.get("id")
+            if type(identifier) is not int or identifier <= 0:
+                raise ValueError("Unexpected package version ID")
+            version_url = package_url + f"/versions/{identifier}"
+            try:
+                current, _ = request_api(version_url, token)
+            except HTTPError as error:
+                if error.code == 404:
+                    continue
+                raise
+            if (not is_expired_development_version(current, cutoff)
+                    or current.get("id") != identifier):
+                continue
+            tags = current["metadata"]["container"]["tags"]
+            print(f"{'Would delete' if dry_run else 'Deleting'} {package} version {identifier}: {tags}", flush=True)
+            if not dry_run:
+                request_api(version_url, token, method="DELETE")
+            removed += 1
 
     print(f"{removed} expired development image versions {'matched' if dry_run else 'deleted'}.")
 

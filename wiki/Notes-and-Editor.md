@@ -37,7 +37,7 @@ Internal recipients can be selected after the first save.
 
 **Protect** can encrypt a newly created ordinary draft or unsaved edits directly in the browser, without an intermediate plaintext upload. Its existing source publication is revoked when converting a saved Markdown note.
 
-See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+See [Publishing Notes](Publishing-Notes.md).
 
 
 ## Ordinary Markdown notes
@@ -63,7 +63,7 @@ of that original note is revoked.
 References to external images and plaintext attachment paths must
 be removed or embedded before protection. Protect is conversion to
 a separate encrypted note, rather than an access-control flag on a
-plaintext note. See [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes).
+plaintext note. See [Encrypted Notes](Encrypted-Notes.md).
 
 Draft recovery exists for the ordinary editor. These local browser drafts
 are not an encrypted-note backup. Protected-note editing intentionally does
@@ -123,7 +123,7 @@ contradict the ciphertext-only requirement.
 
 Expiration is available exclusively inside **Share**, with Never, hours, days and read-only Single view modes. Owner access and search are unaffected by public-link expiration. The original note is deleted only if the user explicitly selects **Automatically delete this note when the share expires**.
 
-The former standalone Expiration button, per-note expiration API and expired-notes page are removed. See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+The former standalone Expiration button, per-note expiration API and expired-notes page are removed. See [Publishing Notes](Publishing-Notes.md).
 
 
 ## Search, tags and links
@@ -135,7 +135,7 @@ tags and last-modified date. Use `#work` in Markdown to tag a note and
 Encrypted titles, tags and Markdown are excluded from server-side search.
 The protected-notes list shows identifiers rather than decrypted titles.
 
-See [Advanced Searching](https://github.com/erathaowl/flatnotes/wiki/Advanced-Searching) and [Tagging](https://github.com/erathaowl/flatnotes/wiki/Tagging).
+See [Advanced Searching](Advanced-Searching.md) and [Tagging](Tagging.md).
 
 ## Images and attachments
 
@@ -146,7 +146,7 @@ allowlisted for that publication.
 Protected notes can embed images as data URLs; arbitrary files are bundled
 inside the encrypted envelope and downloaded after browser-side decryption.
 The server-side attachment API cannot be used for plaintext uploads from
-the protected editor. See [Image Support](https://github.com/erathaowl/flatnotes/wiki/Image-Support).
+the protected editor. See [Image Support](Image-Support.md).
 
 ## Keyboard use and mobile layout
 
@@ -154,6 +154,6 @@ The title input occupies its own row above the editor commands on narrow
 screens, with a muted italic *Title* placeholder. The toolbar wraps on
 smaller devices and uses matching light outline icons.
 
-Consult [Keyboard Shortcuts](https://github.com/erathaowl/flatnotes/wiki/Keyboard-Shortcuts) for the available
+Consult [Keyboard Shortcuts](Keyboard-Shortcuts.md) for the available
 navigation and editor shortcuts. Browser secure-context requirements still
 apply to cryptography on phones and tablets.

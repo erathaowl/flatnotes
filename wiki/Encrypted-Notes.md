@@ -82,7 +82,7 @@ See [Multiuser and Internal Sharing](Multiuser-and-Internal-Sharing.md).
 
 Both encrypted and ordinary notes use the same toolbar and Edit toggle. Share can stage publication settings on an unsaved encrypted note. The first Save creates ciphertext; afterward the client attempts to create the public link and its expiration. A failure to publish does not discard the encrypted note.
 
-The standalone Expiration action and separate modal have been removed. See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+The standalone Expiration action and separate modal have been removed. See [Publishing Notes](Publishing-Notes.md).
 
 
 ## Password requirements
@@ -160,7 +160,7 @@ has no decryption key or plaintext title.
   when migrating or backing up an instance.
 
 For the exact envelope and threat model, see
-[Security and Cryptography](https://github.com/erathaowl/flatnotes/wiki/Security-and-Cryptography).
+[Security and Cryptography](Security-and-Cryptography.md).
 
 ## Storage, notes and attachments
 
@@ -256,5 +256,5 @@ Anonymous ciphertext endpoints use `/api/public/encrypted-notes/{slug}`,
 return ciphertext in read-only mode. The public PUT endpoint is unavailable
 (HTTP 405); only the private authenticated PUT endpoint can modify a protected note.
 
-See the [environment reference](https://github.com/erathaowl/flatnotes/wiki/Environment-Variables)
-and the [README](https://github.com/erathaowl/flatnotes/blob/master/README.md).
+See the [environment reference](Environment-Variables.md)
+and the [README](../README.md).

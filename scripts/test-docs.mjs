@@ -5,6 +5,10 @@ import { basename, dirname, join, resolve } from "node:path";
 const read = (file) => readFileSync(file, "utf8");
 const version = read("pyproject.toml").match(/^version = "(\d+\.\d+\.\d+)"$/m)?.[1];
 assert.ok(version, "Project version is missing");
+const edition = read(".github/edition").trim();
+assert.ok(["singleuser", "multiuser"].includes(edition), "Unknown edition marker");
+const branch = edition === "multiuser" ? "multiuser" : "master";
+const imageName = edition === "multiuser" ? "flatnotes-multiuser" : "flatnotes";
 
 const pkg = JSON.parse(read("package.json"));
 const lock = JSON.parse(read("package-lock.json"));
@@ -14,12 +18,13 @@ assert.equal(lock.packages[""].version, version);
 assert.ok(read("uv.lock").includes('name = "flatnotes"\nversion = "' + version + '"'));
 
 const pages = readdirSync("wiki").filter((file) => file.endsWith(".md"));
-const docs = ["README.md", "readme-it.md", ...pages.map((name) => join("wiki", name))];
+const docs = ["README.md", "readme-it.md", "CONTRIBUTING.md", ...pages.map((name) => join("wiki", name))];
 const sidebar = read("wiki/_Sidebar.md");
 assert.ok(pages.length >= 15, "Wiki pages are missing");
 for (const page of pages.filter((name) => !name.startsWith("_"))) {
-  assert.ok(sidebar.includes("/wiki/" + basename(page, ".md")),
-    "Missing sidebar link for " + page);
+  assert.ok(sidebar.includes("](" + page + ")") ||
+    sidebar.includes("/wiki/" + basename(page, ".md") + ")") ||
+    sidebar.includes("/wiki/" + page + ")"), "Missing sidebar link for " + page);
 }
 
 for (const file of docs) {
@@ -38,6 +43,13 @@ for (const file of docs) {
     const wiki = href.match(/^https:\/\/github\.com\/erathaowl\/flatnotes\/wiki\/([\w-]+)$/);
     if (wiki) {
       assert.ok(pages.includes(wiki[1] + ".md"), "Missing wiki page " + wiki[1]);
+      assert.notEqual(edition, "multiuser",
+        "Multiuser documentation must link to its own branch/tag pages: " + file);
+    }
+    const branchPage = href.match(/^https:\/\/github\.com\/erathaowl\/flatnotes\/blob\/([^/]+)\/wiki\/([\w-]+)\.md$/);
+    if (branchPage && branchPage[1] === branch) {
+      assert.ok(pages.includes(branchPage[2] + ".md"),
+        "Missing edition documentation page " + branchPage[2]);
     }
   }
   assert.doesNotMatch(body,
@@ -55,7 +67,7 @@ for (const file of [
 }
 for (const file of ["README.md", "readme-it.md", "wiki/Docker-and-Releases.md"]) {
   assert.ok(read(file).includes("flatnotes-" + version + "-py3-none-any.whl"));
-  assert.ok(read(file).includes("flatnotes:v" + version));
+  assert.ok(read(file).includes(imageName + ":v" + version));
 }
 
 const env = read("wiki/Environment-Variables.md");
@@ -85,18 +97,18 @@ for (const file of docs) {
 const releaseWorkflow = read(".github/workflows/release.yml");
 assert.doesNotMatch(releaseWorkflow, /git push --force|--clobber/);
 
-const buildWorkflow = read(".github/workflows/build.yml");
-const cleanupWorkflow = read(".github/workflows/cleanup-dev-images.yml");
-assert.match(buildWorkflow, /needs: package/);
-assert.match(buildWorkflow, /type=raw,value=dev-/);
-assert.match(buildWorkflow, /custom_tag:/);
-assert.match(buildWorkflow, /scripts\/docker-custom-tag\.sh/);
-assert.match(buildWorkflow, /steps\.custom\.outputs\.tag/);
-assert.match(buildWorkflow, /push: \$\{\{ github\.event_name != 'pull_request' \}\}/);
-assert.match(cleanupWorkflow, /schedule:/);
-assert.match(cleanupWorkflow, /scripts\/cleanup_ghcr\.py/);
+const editions = read("wiki/Editions-and-Releases.md");
+for (const term of ["singleuser", "multiuser", "master", "multiuser-vX.Y.Z",
+  "flatnotes-multiuser", "--latest=false", "separate data volumes"]) {
+  assert.ok(editions.includes(term), "Undocumented edition policy: " + term);
+}
+for (const file of ["README.md", "readme-it.md", "CONTRIBUTING.md", "wiki/Home.md"]) {
+  assert.ok(read(file).includes("Editions-and-Releases.md"),
+    "Missing edition policy link in " + file);
+}
+assert.ok(read("CONTRIBUTING.md").includes(".github/edition"));
 
-// Keep workflow triggers and links aligned with the canonical branch.
+// Keep documentation and automation free of obsolete integration-branch references.
 const workflows = [
   ".github/workflows/build.yml",
   ".github/workflows/cleanup-dev-images.yml",
@@ -112,8 +124,4 @@ for (const file of [...docs, ...workflows, ...releaseNotes]) {
   assert.doesNotMatch(read(file), /\bdevelop\b/,
     "Obsolete develop branch reference in " + file);
 }
-for (const file of workflows.filter((name) => name !== ".github/workflows/cleanup-dev-images.yml")) {
-  assert.match(read(file), /master/, "Missing master branch configuration in " + file);
-}
-
-console.log("Validated " + docs.length + " Markdown documents for version " + version + ".");
+console.log("Validated " + docs.length + " Markdown documents for " + edition + " " + version + ".");

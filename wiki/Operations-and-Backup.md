@@ -2,11 +2,11 @@
 
 ## Deployment options
 
-The 7.0.0 release configuration defines three deployment artifacts. Obtain them
-from [Releases](https://github.com/erathaowl/flatnotes/releases) when published:
+The **Multiuser 7.0.0** release configuration uses Git tag `multiuser-v7.0.0`.
+Obtain its artifacts from [Releases](https://github.com/erathaowl/flatnotes/releases) when published:
 
-- GHCR images `ghcr.io/erathaowl/flatnotes:v7.0.0` and `:latest`;
-  `:master` tracks the development branch.
+- GHCR images `ghcr.io/erathaowl/flatnotes-multiuser:v7.0.0` and `:latest`;
+  `:edge` and `:multiuser` track tested commits on the Multiuser stable branch.
 - An installable Python 3.13 wheel,
   `flatnotes-7.0.0-py3-none-any.whl`, including the FastAPI
   backend, compiled Vue frontend and `flatnotes` CLI.
@@ -31,8 +31,19 @@ Run the existing JavaScript and cryptography checks with `npm test` after
 inside the project environment. The CI pipeline also runs browser smoke
 tests with Chromium, covering login, private notes, anonymous Markdown
 sharing, and the encrypted-note unlock page. After the tests pass, the Docker
-image is built on every branch; branch builds have a seven-day GHCR retention
-policy, administered by the daily cleanup workflow on `master`.
+image is built on each branch. Stable and active alias images are retained;
+only superseded images carrying a sole development marker become eligible for
+cleanup after seven days. The default-branch scheduler manages both image packages.
+See [Editions and Releases](Editions-and-Releases.md) for source and image policy.
+
+## Parallel editions
+
+Single-user and Multiuser installations use separate volumes, configuration and
+backups. Use different hostnames to keep browser sessions distinct, and separate
+virtual environments for wheel installations. Import legacy data from a coherent
+copy; each edition then continues on its own archive. The migration below applies
+to an intentional import or edition switch. It is not a required Single-user
+update. See [Editions and Releases](Editions-and-Releases.md).
 
 ## Upgrading an authenticated 6.x installation to 7.0.0
 
@@ -149,9 +160,9 @@ docker compose up -d flatnotes
 docker compose logs --tail=100 flatnotes
 ```
 
-Use a pinned tag `v7.0.0` for reproducible deployments. The
-`:master` tag is for testing and changes with each successful
-development build.
+Use `ghcr.io/erathaowl/flatnotes-multiuser:v7.0.0` after that release is
+published, or record the image digest for exact rollback. The `:edge` channel
+tracks current tested `multiuser` commits and may include unreleased work.
 
 A reverse proxy can expose HTTPS and forward to the container
 on port 8080. Bind the Docker port to `127.0.0.1` when the proxy
@@ -165,7 +176,7 @@ ports:
 The host-side Nginx can then use
 `proxy_pass http://127.0.0.1:18080;`. Configure the proxy's
 Host, forwarded-proto and forwarded-for headers according to your
-network design. See [Docker and Releases](https://github.com/erathaowl/flatnotes/wiki/Docker-and-Releases).
+network design. See [Docker and Releases](Docker-and-Releases.md).
 
 ## Python wheel update
 
@@ -254,8 +265,8 @@ audit events contain identifiers and permissions, without note content or
 credentials. TOTP enrollment appears only in the authenticated account page.
 Avoid recording request bodies for password and enrollment endpoints.
 
-Relevant problems: [Troubleshooting](https://github.com/erathaowl/flatnotes/wiki/Troubleshooting).
-Implementation boundaries: [Security and Cryptography](https://github.com/erathaowl/flatnotes/wiki/Security-and-Cryptography).
+Relevant problems: [Troubleshooting](Troubleshooting.md).
+Implementation boundaries: [Security and Cryptography](Security-and-Cryptography.md).
 
 ## Optional passkey database
 

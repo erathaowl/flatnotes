@@ -38,7 +38,7 @@ the ordinary-note Escape shortcut does not automatically apply.
 discarded. **Attach file** is shown while editing an encrypted
 note. The title occupies its own row on mobile.
 
-See [Notes and Editor](https://github.com/erathaowl/flatnotes/wiki/Notes-and-Editor)
-and [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes).
+See [Notes and Editor](Notes-and-Editor.md)
+and [Encrypted Notes](Encrypted-Notes.md).
 
-See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+See [Publishing Notes](Publishing-Notes.md).

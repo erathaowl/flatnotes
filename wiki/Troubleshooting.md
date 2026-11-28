@@ -3,6 +3,14 @@
 Use this checklist for flatnotes 7.0.0. Avoid sharing passwords,
 authenticated tokens, or decrypted note contents when reporting bugs.
 
+## Check the selected edition
+
+Multiuser deployments use `ghcr.io/erathaowl/flatnotes-multiuser`; Single-user
+uses `ghcr.io/erathaowl/flatnotes`. Include the full image name, tag or digest
+when reporting a problem. A released Multiuser image does not update the
+Single-user image's `latest` channel. The older `flatnotes:multiuser` alias is
+retained as a legacy build. See [Editions and Releases](Editions-and-Releases.md).
+
 ## Refreshing `/encrypted` shows JSON 404
 
 The application uses Vue history-mode routes and needs FastAPI (or
@@ -12,7 +20,8 @@ Since 6.4.0 the backend registers `/encrypted` as a page URL.
 If you still receive `{"detail":"Not Found"}`, verify that your
 container really runs the updated image and that the reverse proxy
 is forwarding the route to flatnotes, rather than to another app.
-`:master` and `:v7.0.0` are separate image tags.
+`flatnotes-multiuser:edge` and `flatnotes-multiuser:v7.0.0` are separate
+image tags. The latter is available after release `multiuser-v7.0.0`.
 
 ## Share dialog controls are not reachable on a phone
 
@@ -119,7 +128,7 @@ Opening the private note does not consume its public link. The first public sing
 
 No expiration-specific environment variables are required. Configure expiration from Share. A failed publication can be retried without deleting the saved note.
 
-See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+See [Publishing Notes](Publishing-Notes.md).
 
 
 ## TOTP login fails
@@ -183,11 +192,11 @@ reported file conflict. See [Operations and Backup](Operations-and-Backup.md).
 
 ## Finding documentation and reports
 
-- [Environment Variables](https://github.com/erathaowl/flatnotes/wiki/Environment-Variables)
-- [Notes and Editor](https://github.com/erathaowl/flatnotes/wiki/Notes-and-Editor)
-- [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes)
-- [API Reference](https://github.com/erathaowl/flatnotes/wiki/API-Reference)
-- [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup)
+- [Environment Variables](Environment-Variables.md)
+- [Notes and Editor](Notes-and-Editor.md)
+- [Encrypted Notes](Encrypted-Notes.md)
+- [API Reference](API-Reference.md)
+- [Operations and Backup](Operations-and-Backup.md)
 
 For reproducible bug reports, include the deployed version/tag,
 browser platform, operation performed, and HTTP status codes.

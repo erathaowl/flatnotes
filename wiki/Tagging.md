@@ -33,4 +33,4 @@ Examples:
 
 Tags appear in the existing private search index. Publishing an individual note does not expose its tags through an anonymous search API.
 
-See [Advanced Searching](https://github.com/erathaowl/flatnotes/wiki/Advanced-Searching).
+See [Advanced Searching](Advanced-Searching.md).

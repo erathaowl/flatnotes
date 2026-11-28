@@ -2,11 +2,24 @@
   <img src="docs/logo.svg" alt="flatnotes" width="300">
 </p>
 
-# flatnotes
+# flatnotes Multiuser
 
 Applicazione self-hosted per prendere appunti in Markdown, con ricerca, tag, personalizzazione grafica e pubblicazione selettiva delle note. Le note ordinarie rimangono file `.md`; quelle protette vengono salvate in file `.md.enc` cifrati e decifrati soltanto nel browser. Whoosh indicizza le note di ciascun account; SQLite conserva utenti, identità delle note, permessi interni e metadati dei link pubblici.
 
-[English README](README.md) · [Documentazione / Wiki](wiki/Home.md) · [Immagini Docker](https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes) · [Release](https://github.com/erathaowl/flatnotes/releases)
+[English README](README.md) · [Documentazione / Wiki](wiki/Home.md) · [Immagini Docker](https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes-multiuser) · [Release](https://github.com/erathaowl/flatnotes/releases)
+
+## Edizioni mantenute
+
+Questo branch contiene l'edizione **Multiuser**, mantenuta su `multiuser` e
+distribuita con l'immagine `ghcr.io/erathaowl/flatnotes-multiuser`.
+L'[edizione Single-user](https://github.com/erathaowl/flatnotes/tree/master)
+prosegue su `master`, con la propria immagine e i propri rilasci.
+
+Il tag `flatnotes-multiuser:edge` identifica la build verificata più recente.
+La release `multiuser-v7.0.0` e l'immagine `:v7.0.0` saranno disponibili dopo
+la pubblicazione esplicita. Ogni installazione continua a seguire l'edizione
+scelta. La guida [Editions and Releases](wiki/Editions-and-Releases.md) descrive
+branch, conservazione delle immagini, manutenzione e separazione dei dati.
 
 ## Funzionalità
 
@@ -75,7 +88,7 @@ Crea un file `compose.yaml`:
 ```yaml
 services:
   flatnotes:
-    image: ghcr.io/erathaowl/flatnotes:v7.0.0
+    image: ghcr.io/erathaowl/flatnotes-multiuser:v7.0.0
     container_name: flatnotes
     ports:
       - "8080:8080"
@@ -101,7 +114,7 @@ Prepara un file `.env` contenente `FLATNOTES_PASSWORD` e `FLATNOTES_SECRET_KEY`,
 docker compose up -d
 ```
 
-Apri `http://localhost:8080`. Tutte le note e i metadati di pubblicazione sono persistenti nella cartella `./data`. L'esempio indica il tag previsto `:v7.0.0`; `:latest` indica l'ultima release pubblicata, mentre `:master` è destinato ai test dei commit più recenti del branch principale.
+Apri `http://localhost:8080`. Tutte le note e i metadati di pubblicazione sono persistenti nella cartella `./data`. L'esempio indica il tag previsto `flatnotes-multiuser:v7.0.0`. Nella stessa immagine, `:latest` segue l'ultima release Multiuser pubblicata e `:edge` la build verificata del branch `multiuser`. In produzione usa una versione pubblicata o un digest preciso.
 
 Maggiori informazioni: [Docker e release](wiki/Docker-and-Releases.md) e [variabili d'ambiente](wiki/Environment-Variables.md).
 
@@ -297,22 +310,35 @@ i flussi applicativi con Chromium (incluso il modale Share su schermi mobili) e
 controlla il wheel e l'archivio applicativo. La build Docker parte soltanto
 dopo il successo dei test. Le pull request compilano Docker senza pubblicarlo.
 
-I push su `master` pubblicano `:master` e `:sha-<commit>`. Gli altri branch
-pubblicano immagini temporanee con il nome del branch; un workflow giornaliero
-elimina le versioni di sviluppo più vecchie di sette giorni. Il comando manuale
-**Build** accetta il parametro facoltativo `custom_tag`: lasciandolo vuoto
-restano i tag automatici. Anche i tag personalizzati scadono dopo sette giorni.
-Per permessi e regole di pulizia consulta
-[Docker e release](wiki/Docker-and-Releases.md).
+Il file `.github/edition` identifica l'edizione e il relativo canale.
+Le build riuscite del branch `multiuser` pubblicano `flatnotes-multiuser:edge`,
+`:multiuser` e `:sha-<full-commit-sha>`. Le esecuzioni successive riutilizzano
+l'immagine SHA dopo averne verificato edizione e revisione. Per aggiornare
+l'immagine base o le dipendenze serve un nuovo commit. Gli alias mobili vengono
+aggiornati dopo una verifica del commit corrente del branch al termine della build.
+I branch di lavoro e le build manuali personalizzate pubblicano tag di sviluppo
+nell'immagine della propria edizione. La pulizia conserva gli alias attivi e le
+immagini stabili o versionate; diventano eliminabili dopo sette giorni soltanto
+le vecchie immagini rimaste con il solo marcatore di sviluppo.
 
-Un tag di versione `vX.Y.Z` (oppure una modifica a
-`.github/release-request.txt` su `master`) pubblica l'immagine versionata,
-aggiorna `:latest` e crea una [GitHub Release](https://github.com/erathaowl/flatnotes/releases)
-con archivio applicativo e wheel. Le release pubblicate sono immutabili.
+Il tag Git esplicito `multiuser-vX.Y.Z` avvia un rilascio Multiuser. Il workflow
+controlla edizione, provenienza e versione, rifiuta la sovrascrittura di release
+o immagini versionate esistenti e aggiorna il relativo `:latest` quando la
+release GitHub e i suoi allegati sono pubblici, rispettando l'ordine delle versioni.
+La pagina GitHub Releases resta comune e l'etichetta
+**Latest** di GitHub rimane alla Single-user. I push ai branch eseguono verifiche
+e build senza creare una release di versione.
+
+Per i dettagli consulta [Docker and Releases](wiki/Docker-and-Releases.md)
+e [Editions and Releases](wiki/Editions-and-Releases.md).
 
 ## Documentazione e licenza
 
-Le pagine della wiki sono disponibili nella directory [`wiki/`](wiki/Home.md), versionate con il codice. Sono sincronizzate con la [Wiki GitHub del fork](https://github.com/erathaowl/flatnotes/wiki) tramite GitHub Actions. Consulta anche [CONTRIBUTING.md](CONTRIBUTING.md) e [LICENSE](LICENSE).
+La [documentazione Multiuser](wiki/Home.md) segue il branch e i tag di rilascio
+ed è inclusa negli archivi applicativi. I collegamenti relativi mantengono
+l'edizione selezionata. La [Wiki GitHub](https://github.com/erathaowl/flatnotes/wiki)
+è dedicata alla Single-user e viene aggiornata da `master`.
+Consulta anche [CONTRIBUTING.md](CONTRIBUTING.md) e [LICENSE](LICENSE).
 
 Questo fork deriva da [flatnotes](https://github.com/dullage/flatnotes) e utilizza [Whoosh](https://whoosh.readthedocs.io/) e [TOAST UI Editor](https://ui.toast.com/tui-editor).
 

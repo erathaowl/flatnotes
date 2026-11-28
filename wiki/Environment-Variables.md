@@ -16,7 +16,7 @@ The configured directory must be writable. Ordinary notes are plaintext
 `.md` files, while protected notes use encrypted `.md.enc` envelopes.
 In authenticated modes, each user's content, `attachments/` and regenerable
 `.flatnotes/` Whoosh index live under `users/<user-id>/`. Fresh anonymous modes
-retain the original flat layout. See [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup).
+retain the original flat layout. See [Operations and Backup](Operations-and-Backup.md).
 
 The root directory holds `.flatnotes-users.db` for accounts and internal grants,
 `.flatnotes-publications.db` for public links, and `.flatnotes-passkeys.db` when
@@ -161,7 +161,7 @@ filenames ending in `.md.enc`. Encryption keys, passwords, titles and
 protected content are handled by the browser. The server stores ciphertext
 and does not index encrypted notes.
 
-See [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes).
+See [Encrypted Notes](Encrypted-Notes.md).
 
 ## Sharing expiration configuration
 
@@ -169,7 +169,7 @@ Expiration is configured **per publication** inside the **Share** dialog. There 
 
 The global control `FLATNOTES_SHARING_ENABLED` determines whether public
 publication is available. Internal grants have no expiration setting and remain
-independent of this flag. See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+independent of this flag. See [Publishing Notes](Publishing-Notes.md).
 
 
 ## Quick access on the home page
@@ -201,7 +201,7 @@ environment:
   FLATNOTES_FAVICON_PATH: "/data/branding/favicon.ico"
 ```
 
-Place the files on the host under `./data/branding/`. Files must exist at startup; unsupported extensions and invalid paths cause a startup error. Unset variables retain the original branding. A custom logo replaces both the default icon and wordmark. See [Custom Branding](https://github.com/erathaowl/flatnotes/wiki/Custom-Branding).
+Place the files on the host under `./data/branding/`. Files must exist at startup; unsupported extensions and invalid paths cause a startup error. Unset variables retain the original branding. A custom logo replaces both the default icon and wordmark. See [Custom Branding](Custom-Branding.md).
 
 ## Sharing settings
 
@@ -214,7 +214,7 @@ and hides the public-link controls. The **People** section remains available.
 Existing SQLite publication records
 are preserved for later re-enabling.
 
-Publication settings, link identifiers, and attachment permissions persist in `/data/.flatnotes-publications.db`. See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+Publication settings, link identifiers, and attachment permissions persist in `/data/.flatnotes-publications.db`. See [Publishing Notes](Publishing-Notes.md).
 
 All environment variables are read at startup. Update your
 Compose or service configuration and restart the process to apply
@@ -224,5 +224,5 @@ Feature flags cannot recover a forgotten encryption password.
 
 ## More information
 
-- [Docker and Releases](https://github.com/erathaowl/flatnotes/wiki/Docker-and-Releases)
-- [README](https://github.com/erathaowl/flatnotes/blob/master/README.md)
+- [Docker and Releases](Docker-and-Releases.md)
+- [README](../README.md)

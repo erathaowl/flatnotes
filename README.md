@@ -2,14 +2,27 @@
   <img src="docs/logo.svg" alt="flatnotes" width="300">
 </p>
 <p align="center">
-  <a href="https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes"><img alt="GHCR image" src="https://img.shields.io/badge/GHCR-flatnotes-blue?style=for-the-badge&logo=github"></a>
+  <a href="https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes-multiuser"><img alt="GHCR image" src="https://img.shields.io/badge/GHCR-flatnotes--multiuser-blue?style=for-the-badge&logo=github"></a>
 </p>
 
-# flatnotes
+# flatnotes Multiuser
 
 A lightweight, self-hosted Markdown note-taking application with search, tags, configurable branding, and selective note sharing. Ordinary notes are portable `.md` files; protected notes are encrypted `.md.enc` envelopes whose encryption and decryption occur exclusively in the browser. Whoosh indexes each account's ordinary notes; SQLite stores accounts, stable note identities, internal grants and public-link metadata.
 
-[Documentazione in italiano](readme-it.md) · [Full documentation](wiki/Home.md) · [Container images](https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes) · [Releases](https://github.com/erathaowl/flatnotes/releases)
+[Documentazione in italiano](readme-it.md) · [Full documentation](wiki/Home.md) · [Container images](https://github.com/erathaowl/flatnotes/pkgs/container/flatnotes-multiuser) · [Releases](https://github.com/erathaowl/flatnotes/releases)
+
+## Maintained editions
+
+This branch maintains the **Multiuser** edition. Its stable branch is `multiuser`,
+with a dedicated image at `ghcr.io/erathaowl/flatnotes-multiuser`.
+The [Single-user edition](https://github.com/erathaowl/flatnotes/tree/master)
+continues on `master` with its existing image and release channel.
+
+Use `flatnotes-multiuser:edge` for the latest tested branch build. Release
+`multiuser-v7.0.0` and its `:v7.0.0` image become available only after an explicit
+release. Existing single-user deployments remain on their chosen edition.
+See [Editions and Releases](wiki/Editions-and-Releases.md) for branch targets,
+image retention, maintenance and separate data volumes.
 
 ## Features
 
@@ -84,7 +97,7 @@ Create a `compose.yaml` file:
 ```yaml
 services:
   flatnotes:
-    image: ghcr.io/erathaowl/flatnotes:v7.0.0
+    image: ghcr.io/erathaowl/flatnotes-multiuser:v7.0.0
     container_name: flatnotes
     ports:
       - "8080:8080"
@@ -110,7 +123,7 @@ Set `FLATNOTES_PASSWORD` and `FLATNOTES_SECRET_KEY` in a local `.env` file, usin
 docker compose up -d
 ```
 
-Open `http://localhost:8080`. Data and publication settings persist in the `./data` directory. The example targets the `v7.0.0` release tag. Use `:latest` for the latest published release or `:master` only when testing the latest commits on the primary branch.
+Open `http://localhost:8080`. Data and publication settings persist in the `./data` directory. The example targets image tag `v7.0.0` from Git release `multiuser-v7.0.0`. Within the `flatnotes-multiuser` image, `:latest` follows its latest published release and `:edge` follows the latest tested `multiuser` branch commit. Pin a released version or digest for production.
 
 See [Docker and Releases](wiki/Docker-and-Releases.md) and [Environment Variables](wiki/Environment-Variables.md) for a complete configuration reference.
 
@@ -308,23 +321,33 @@ application in Chromium (including the mobile Share dialog), and verify the
 installable wheel and application archive. The Docker job starts only after
 these checks succeed. Pull requests build Docker without publishing to GHCR.
 
-A successful push to `master` publishes `:master` and `:sha-<commit>`.
-Other branches publish a disposable image tagged with their branch name and
-a development retention marker. A daily cleanup removes eligible development
-image versions older than seven days. Manual Build runs accept an optional
-`custom_tag`; omitting it retains the normal branch tags. Custom tags also
-expire after seven days. See [Docker and Releases](wiki/Docker-and-Releases.md)
-for restrictions and GHCR cleanup permissions.
+The `.github/edition` marker selects the image namespace and stable branch.
+Successful `multiuser` builds publish `flatnotes-multiuser:edge`, `:multiuser`
+and `:sha-<full-commit-sha>`. Reruns reuse an existing SHA image after verifying
+its edition and source revision; refreshing base images or dependencies requires
+a new commit. Moving aliases update only after a fresh branch-HEAD check.
+Feature branches and custom manual builds publish development tags in the same
+edition's image namespace. Cleanup keeps active aliases and all stable or
+versioned images; only superseded images carrying a sole development marker
+become eligible after seven days.
 
-A release tag `vX.Y.Z` (or a change to `.github/release-request.txt` on
-`master`) builds and publishes `ghcr.io/erathaowl/flatnotes:vX.Y.Z`, updates
-`:latest`, and creates a [GitHub Release](https://github.com/erathaowl/flatnotes/releases)
-with a compiled application archive and installable wheel. Release assets and
-published tags are kept immutable.
+An explicit Git tag `multiuser-vX.Y.Z` releases this edition. The workflow checks
+its edition, source branch and project version, refuses existing release/image
+versions, and promotes this image's `:latest` after the GitHub release and its
+assets are public, preserving version order.
+The GitHub Releases page remains shared; Multiuser releases do not replace its
+Single-user **Latest** selection. Ordinary branch pushes run validation and
+builds without creating a version release.
+
+See [Docker and Releases](wiki/Docker-and-Releases.md) and
+[Editions and Releases](wiki/Editions-and-Releases.md).
 
 ## Documentation
 
-The wiki sources live in [`wiki/`](wiki/Home.md), are version-controlled with the application and are synchronized to the [GitHub Wiki](https://github.com/erathaowl/flatnotes/wiki) by GitHub Actions. Start at [Home](wiki/Home.md) for the full reference, including security boundaries, API examples, backups, browser compatibility, and troubleshooting.
+The [Multiuser documentation](wiki/Home.md) is versioned with this branch and
+included in application archives. Relative links follow the selected branch or
+release tag. The published [GitHub Wiki](https://github.com/erathaowl/flatnotes/wiki)
+serves the Single-user edition and is updated only from `master`.
 
 ## Contributing and license
 

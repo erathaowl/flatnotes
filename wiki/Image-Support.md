@@ -70,7 +70,7 @@ references. A plain attachment file left on disk is not
 automatically encrypted by converting the note itself.
 
 For the complete threat model, see
-[Security and Cryptography](https://github.com/erathaowl/flatnotes/wiki/Security-and-Cryptography).
+[Security and Cryptography](Security-and-Cryptography.md).
 
 ## Backup
 
@@ -78,4 +78,4 @@ Back up every user's `attachments/`, all `*.md.enc` files and the SQLite databas
 including `.flatnotes-users.db` for internal grants and
 `.flatnotes-publications.db` for public grants. Preserve the deployment secret
 separately. A protected file can only
-be recovered with its encryption password. See [Publishing Notes](https://github.com/erathaowl/flatnotes/wiki/Publishing-Notes).
+be recovered with its encryption password. See [Publishing Notes](Publishing-Notes.md).

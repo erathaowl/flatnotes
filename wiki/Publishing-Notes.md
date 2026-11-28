@@ -102,4 +102,4 @@ Example request body:
 
 Encrypted single-view publications also require a browser-generated `viewVerifier`. The public claim sends only `proof`, never the password. A response includes `expiresAt` and `expired` when relevant.
 
-See [API Reference](https://github.com/erathaowl/flatnotes/wiki/API-Reference) and [Security and Cryptography](https://github.com/erathaowl/flatnotes/wiki/Security-and-Cryptography).
+See [API Reference](API-Reference.md) and [Security and Cryptography](Security-and-Cryptography.md).
