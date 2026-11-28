@@ -1,2 +1,2 @@
-v6.5.0
-# Publish the approved single-user refactor, mobile Share fix and CI/security updates.
+v6.6.0
+# Publish optional WebAuthn passkey authentication and credential management.

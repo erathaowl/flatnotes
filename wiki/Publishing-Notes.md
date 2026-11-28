@@ -1,6 +1,6 @@
 # Publishing Notes
 
-flatnotes 6.5.0 supports public links for ordinary Markdown and browser-encrypted notes. **Expiration belongs to the public link**, leaving the original note accessible to its owner.
+flatnotes 6.6.0 supports public links for ordinary Markdown and browser-encrypted notes. **Expiration belongs to the public link**, leaving the original note accessible to its owner.
 
 ## Configuring a share
 

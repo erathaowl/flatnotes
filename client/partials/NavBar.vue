@@ -83,6 +83,12 @@ const menuItems = [
     command: toggleTheme,
   },
   {
+    label: "Passkeys",
+    icon: mdilMonitor,
+    command: () => router.push({ name: "passkeys" }),
+    visible: () => globalStore.config.passkeyEnabled === true && showLogOutButton(),
+  },
+  {
     separator: true,
     visible: showLogOutButton,
   },

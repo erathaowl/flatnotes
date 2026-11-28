@@ -62,6 +62,7 @@ def stop_cleanup():
 # region UI
 @router.get("/", include_in_schema=False)
 @router.get("/login", include_in_schema=False)
+@router.get("/passkeys", include_in_schema=False)
 @router.get("/search", include_in_schema=False)
 @router.get("/new", include_in_schema=False)
 @router.get("/encrypted", include_in_schema=False)
@@ -159,6 +160,7 @@ def get_config():
     """Retrieve server-side config required for the UI."""
     return GlobalConfigResponseModel(
         auth_type=global_config.auth_type,
+        passkey_enabled=global_config.passkey_enabled,
         encryption_enabled=global_config.encryption_enabled,
         sharing_enabled=global_config.sharing_enabled,
         encryption_password_min_length=global_config.encryption_password_min_length,
@@ -221,6 +223,10 @@ app.include_router(notes_router, prefix=global_config.path_prefix)
 app.include_router(publications_router, prefix=global_config.path_prefix)
 app.include_router(encrypted_router, prefix=global_config.path_prefix)
 app.include_router(attachments_router, prefix=global_config.path_prefix)
+if global_config.passkey_enabled:
+    from flatnotes.api_passkeys import router as passkeys_router
+
+    app.include_router(passkeys_router, prefix=global_config.path_prefix)
 app.mount(
     global_config.path_prefix,
     StaticFiles(directory=str(FRONTEND_DIR)),

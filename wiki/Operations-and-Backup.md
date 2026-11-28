@@ -2,14 +2,14 @@
 
 ## Deployment options
 
-flatnotes 6.5.0 ships with three deployment artifacts:
+flatnotes 6.6.0 ships with three deployment artifacts:
 
-- GHCR images `ghcr.io/erathaowl/flatnotes:v6.5.0` and `:latest`;
+- GHCR images `ghcr.io/erathaowl/flatnotes:v6.6.0` and `:latest`;
   `:master` tracks the development branch.
 - An installable Python 3.13 wheel,
-  `flatnotes-6.5.0-py3-none-any.whl`, including the FastAPI
+  `flatnotes-6.6.0-py3-none-any.whl`, including the FastAPI
   backend, compiled Vue frontend and `flatnotes` CLI.
-- `flatnotes-6.5.0.tar.gz`, an application archive with Python
+- `flatnotes-6.6.0.tar.gz`, an application archive with Python
   backend sources and compiled frontend files.
 
 A production deployment needs a writable data directory, application
@@ -30,6 +30,10 @@ tests with Chromium, covering login, private notes, anonymous Markdown
 sharing, and the encrypted-note unlock page. After the tests pass, the Docker
 image is built on every branch; branch builds have a seven-day GHCR retention
 policy, administered by the daily cleanup workflow on `master`.
+
+## Upgrading from 6.5.0 to 6.6.0
+
+Passkey authentication is optional and disabled by default. Existing notes, publication settings and password/TOTP authentication remain compatible. Enable WebAuthn only with a configured external origin and RP ID. Preserve the new passkey database when backing up an enabled instance. See [Passkey Authentication](Passkey-Authentication.md).
 
 ## Upgrading from 6.4.0 to 6.5.0
 
@@ -93,7 +97,7 @@ docker compose up -d flatnotes
 docker compose logs --tail=100 flatnotes
 ```
 
-Use a pinned tag `v6.5.0` for reproducible deployments. The
+Use a pinned tag `v6.6.0` for reproducible deployments. The
 `:master` tag is for testing and changes with each successful
 development build.
 
@@ -119,7 +123,7 @@ restart the service:
 ```bash
 python3.13 -m venv .venv
 . .venv/bin/activate
-pip install --upgrade ./flatnotes-6.5.0-py3-none-any.whl
+pip install --upgrade ./flatnotes-6.6.0-py3-none-any.whl
 flatnotes --host 127.0.0.1 --port 8080
 ```
 
@@ -189,3 +193,7 @@ Never post live credentials or TOTP enrollment secrets from logs.
 
 Relevant problems: [Troubleshooting](https://github.com/erathaowl/flatnotes/wiki/Troubleshooting).
 Implementation boundaries: [Security and Cryptography](https://github.com/erathaowl/flatnotes/wiki/Security-and-Cryptography).
+
+## Optional passkey database
+
+When enabled, preserve `.flatnotes-passkeys.db` under `FLATNOTES_PATH` using a SQLite-consistent backup. Do not copy only the main file during active WAL writes. Restoring old backups can restore revoked credentials or older signature counters; review passkeys after a restore. See [Passkey Authentication](Passkey-Authentication.md).

@@ -20,6 +20,11 @@ const router = createRouter({
       props: (route) => ({ redirect: route.query[constants.params.redirect] }),
     },
     {
+      path: "/passkeys",
+      name: "passkeys",
+      component: () => import("./views/Passkeys.vue"),
+    },
+    {
       path: "/n/:title",
       name: "note",
       component: () => import("./views/Note.vue"),

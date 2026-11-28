@@ -3,7 +3,7 @@
 flatnotes exposes OpenAPI documentation at `/docs` and the schema at
 `/openapi.json`. Prefixes follow `FLATNOTES_PATH_PREFIX` when configured.
 This page explains the note, publishing and encrypted-byte routes used by
-the 6.5.0 frontend. See the generated schema for exact response models.
+the 6.6.0 frontend. See the generated schema for exact response models.
 
 ## Authentication
 
@@ -18,6 +18,26 @@ password, which is never sent to the API.
 
 `none` and `read_only` are instance-wide anonymous access modes; use
 `password` or `totp` to keep unshared notes private.
+
+### Optional passkey API
+
+These endpoints are registered only when `FLATNOTES_PASSKEY_ENABLED=true`.
+Configuration exposes `passkeyEnabled`. POST and DELETE requests must include
+the configured browser Origin header; management requests also require a JWT.
+
+| Method | Endpoint | Request / result |
+| --- | --- | --- |
+| POST | `/api/passkeys/register/options` | Authenticated; password and optional TOTP → challengeId and options |
+| POST | `/api/passkeys/register/verify` | Authenticated; challengeId, name, credential → metadata (201) |
+| POST | `/api/passkeys/login/options` | Public; challengeId and options |
+| POST | `/api/passkeys/login/verify` | Public; challengeId, credential → existing Token response |
+| GET | `/api/passkeys` | Authenticated; list public credential metadata |
+| DELETE | `/api/passkeys/{id}` | Authenticated; password and optional TOTP → 204 |
+
+Credential IDs are Base64URL strings. Registration and deletion require fresh
+account credentials. Challenges expire after 120 seconds and can be consumed
+only once. Authentication failures are generic; excessive requests receive
+HTTP 429. See [Passkey Authentication](Passkey-Authentication.md).
 
 ## General endpoints
 

@@ -12,7 +12,7 @@ const api = axios.create();
 api.interceptors.request.use(
   // If the request is not for the token endpoint, add the token to the headers.
   function (config) {
-    if (config.url !== "api/token") {
+    if (config.url !== "api/token" && !config.url?.startsWith("api/passkeys/login/")) {
       const token = getStoredToken();
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
@@ -220,4 +220,30 @@ export async function consumeEncryptedView(slug, proof) {
     { proof },
   );
   return response.data;
+}
+
+export async function getPasskeys() {
+  return (await api.get("api/passkeys")).data;
+}
+
+export async function getPasskeyRegistrationOptions(password, totp) {
+  return (await api.post("api/passkeys/register/options", { password, totp })).data;
+}
+
+export async function verifyPasskeyRegistration(challengeId, name, credential) {
+  return (await api.post("api/passkeys/register/verify", { challengeId, name, credential })).data;
+}
+
+export async function getPasskeyAuthenticationOptions() {
+  return (await api.post("api/passkeys/login/options")).data;
+}
+
+export async function verifyPasskeyAuthentication(challengeId, credential) {
+  return (await api.post("api/passkeys/login/verify", { challengeId, credential })).data.access_token;
+}
+
+export async function deletePasskey(id, password, totp) {
+  await api.delete("api/passkeys/" + encodeURIComponent(id), {
+    data: { password, totp },
+  });
 }

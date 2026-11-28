@@ -60,6 +60,11 @@ class PublicApiTests(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         return result.json()
 
+    def test_passkeys_are_disabled_by_default(self):
+        self.assertFalse(self.client.get("/api/config").json()["passkeyEnabled"])
+        self.assertIn(self.client.post("/api/passkeys/login/options").status_code, (404, 405))
+        self.assertEqual(self.client.get("/api/passkeys", headers=self.headers).status_code, 404)
+
     def test_branding_defaults_and_custom_assets(self):
         from flatnotes import main
 

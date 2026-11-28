@@ -141,7 +141,71 @@ try {
     }),
     405,
   );
-  console.log("Browser login, private notes, public editing and protected sharing passed.");
+  // A session alone is insufficient for enrollment, even from the correct origin.
+  const passkeyHeaders = { ...headers, Origin: baseURL };
+  await expectStatus(await anonymous.request.post("/api/passkeys/register/options", {
+    headers: { Origin: baseURL }, data: { password: "smoke-password" },
+  }), 401);
+  await expectStatus(await owner.request.post("/api/passkeys/register/options", {
+    headers: passkeyHeaders, data: { password: "wrong-password" },
+  }), 401);
+  await expectStatus(await anonymous.request.post("/api/passkeys/login/options", {
+    headers: { Origin: "https://wrong.example.com" },
+  }), 403);
+
+  // Exercise the real WebAuthn library with a discoverable virtual authenticator.
+  const cdp = await owner.newCDPSession(ownerPage);
+  await cdp.send("WebAuthn.enable");
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2", transport: "internal", hasResidentKey: true,
+      hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true,
+    },
+  });
+  await ownerPage.goto("/passkeys");
+  await ownerPage.getByRole("button", { name: "Add passkey" }).click();
+  await ownerPage.locator("#passkey-name").fill("Virtual passkey");
+  await ownerPage.locator("#passkey-password").fill("smoke-password");
+  const registerResponse = ownerPage.waitForResponse(
+    (response) => response.url().endsWith("/api/passkeys/register/verify"),
+  );
+  await ownerPage.getByRole("button", { name: "Register", exact: true }).click();
+  assert.equal((await registerResponse).status(), 201);
+  await ownerPage.getByText("Virtual passkey", { exact: true }).waitFor();
+
+  async function logOut() {
+    await ownerPage.getByRole("button", { name: "Menu" }).click();
+    await ownerPage.getByText("Log Out", { exact: true }).click();
+    await ownerPage.waitForURL((url) => url.pathname === "/login");
+  }
+  await logOut();
+  await ownerPage.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await ownerPage.waitForURL((url) => url.pathname === "/");
+  await ownerPage.goto("/n/Smoke");
+  await ownerPage.getByText("Updated by public browser").waitFor();
+  await ownerPage.goto("/passkeys");
+  await ownerPage.getByRole("button", { name: "Remove Virtual passkey" }).click();
+  await ownerPage.locator("#passkey-password").fill("smoke-password");
+  const deleteResponse = ownerPage.waitForResponse(
+    (response) => response.request().method() === "DELETE" &&
+      response.url().includes("/api/passkeys/"),
+  );
+  await ownerPage.getByRole("button", { name: "Confirm removal" }).click();
+  assert.equal((await deleteResponse).status(), 204);
+  await ownerPage.getByText("No passkeys registered.").waitFor();
+  await logOut();
+  const rejected = ownerPage.waitForResponse(
+    (response) => response.url().endsWith("/api/passkeys/login/verify"),
+  );
+  await ownerPage.getByRole("button", { name: "Sign in with a passkey" }).click();
+  assert.equal((await rejected).status(), 401);
+  await ownerPage.getByText("Passkey sign-in failed.", { exact: false }).waitFor();
+  await ownerPage.locator("#username").fill("smoke-user");
+  await ownerPage.locator("#password").fill("smoke-password");
+  await ownerPage.getByRole("button", { name: "Log In" }).click();
+  await ownerPage.waitForURL((url) => url.pathname === "/");
+  await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+  console.log("Browser login, private notes, sharing and passkey lifecycle passed.");
 } finally {
   await owner.close();
   await anonymous.close();

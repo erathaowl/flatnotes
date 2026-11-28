@@ -1,6 +1,7 @@
 import secrets
 from base64 import b32encode
 from datetime import datetime, timedelta
+from threading import Lock
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import OAuth2PasswordBearer
@@ -31,6 +32,7 @@ class LocalAuth(BaseAuth):
         )
 
         # TOTP
+        self._login_lock = Lock()
         self.is_totp_enabled = False
         if global_config.auth_type == AuthType.TOTP:
             self.is_totp_enabled = True
@@ -41,9 +43,17 @@ class LocalAuth(BaseAuth):
             self._display_totp_enrolment()
 
     def login(self, data: Login) -> Token:
+        self.verify_login(data)
+        return self.issue_token()
+
+    def verify_login(self, data: Login):
+        with self._login_lock:
+            self._verify_login(data)
+
+    def _verify_login(self, data: Login):
         # Check Username
         username_correct = secrets.compare_digest(
-            self.username.lower(), data.username.lower()
+            self.username.lower().encode(), data.username.lower().encode()
         )
 
         # Check Password & TOTP
@@ -52,7 +62,7 @@ class LocalAuth(BaseAuth):
             current_totp = self.totp.now()
             expected_password += current_totp
         password_correct = secrets.compare_digest(
-            expected_password, data.password
+            expected_password.encode(), data.password.encode()
         )
 
         # Raise error if incorrect
@@ -69,7 +79,7 @@ class LocalAuth(BaseAuth):
         if self.is_totp_enabled:
             self.last_used_totp = current_totp
 
-        # Create Token
+    def issue_token(self) -> Token:
         access_token = self._create_access_token(data={"sub": self.username})
         return Token(access_token=access_token)
 

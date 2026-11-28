@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Use this checklist for flatnotes 6.5.0. Avoid sharing passwords,
+Use this checklist for flatnotes 6.6.0. Avoid sharing passwords,
 authenticated tokens, or decrypted note contents when reporting bugs.
 
 ## Refreshing `/encrypted` shows JSON 404
@@ -12,11 +12,11 @@ Since 6.4.0 the backend registers `/encrypted` as a page URL.
 If you still receive `{"detail":"Not Found"}`, verify that your
 container really runs the updated image and that the reverse proxy
 is forwarding the route to flatnotes, rather than to another app.
-`:master` and `:v6.5.0` are separate image tags.
+`:master` and `:v6.6.0` are separate image tags.
 
 ## Share dialog controls are not reachable on a phone
 
-In v6.5.0, the Share dialog is bounded by the available browser viewport.
+Since v6.5.0, the Share dialog is bounded by the available browser viewport.
 Its contents scroll within the dialog, while Save, Apply and Close remain
 accessible near the bottom. If the old layout still appears on iPhone Safari,
 verify the deployed image tag, pull and restart the container, then reload the
@@ -136,3 +136,7 @@ restrict access to those logs.
 For reproducible bug reports, include the deployed version/tag,
 browser platform, operation performed, and HTTP status codes.
 Exclude secrets and note plaintext.
+
+## Passkey login or registration fails
+
+Check the feature flag, exact external origin and RP ID, HTTPS, discoverable credential support, and fresh account credentials for enrollment. Use the existing password/TOTP login if a passkey is unavailable. See [Passkey Authentication](Passkey-Authentication.md).
