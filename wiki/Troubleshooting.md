@@ -136,3 +136,7 @@ restrict access to those logs.
 For reproducible bug reports, include the deployed version/tag,
 browser platform, operation performed, and HTTP status codes.
 Exclude secrets and note plaintext.
+
+## Passkey login or registration fails
+
+Check the feature flag, exact external origin and RP ID, HTTPS, discoverable credential support, and fresh account credentials for enrollment. Use the existing password/TOTP login if a passkey is unavailable. See [Passkey Authentication](Passkey-Authentication.md).

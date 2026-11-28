@@ -269,3 +269,7 @@ con archivio applicativo e wheel. Le release pubblicate sono immutabili.
 Le pagine della wiki sono disponibili nella directory [`wiki/`](wiki/Home.md), versionate con il codice. Sono sincronizzate con la [Wiki GitHub del fork](https://github.com/erathaowl/flatnotes/wiki) tramite GitHub Actions. Consulta anche [CONTRIBUTING.md](CONTRIBUTING.md) e [LICENSE](LICENSE).
 
 Questo fork deriva da [flatnotes](https://github.com/dullage/flatnotes) e utilizza [Whoosh](https://whoosh.readthedocs.io/) e [TOAST UI Editor](https://ui.toast.com/tui-editor).
+
+## Autenticazione tramite passkey
+
+Impostare `FLATNOTES_PASSKEY_ENABLED=true`, `FLATNOTES_PASSKEY_RP_ID` con il nome host esterno e `FLATNOTES_PASSKEY_ORIGIN` con l'origine HTTPS esatta. Le modalità password e TOTP mantengono le credenziali esistenti per il recupero. Registrare le passkey da Menu → Passkeys. Vedere [Passkey Authentication](wiki/Passkey-Authentication.md).

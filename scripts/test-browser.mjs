@@ -141,6 +141,18 @@ try {
     }),
     405,
   );
+  // A session alone is insufficient for enrollment, even from the correct origin.
+  const passkeyHeaders = { ...headers, Origin: baseURL };
+  await expectStatus(await anonymous.request.post("/api/passkeys/register/options", {
+    headers: { Origin: baseURL }, data: { password: "smoke-password" },
+  }), 401);
+  await expectStatus(await owner.request.post("/api/passkeys/register/options", {
+    headers: passkeyHeaders, data: { password: "wrong-password" },
+  }), 401);
+  await expectStatus(await anonymous.request.post("/api/passkeys/login/options", {
+    headers: { Origin: "https://wrong.example.com" },
+  }), 403);
+
   // Exercise the real WebAuthn library with a discoverable virtual authenticator.
   const cdp = await owner.newCDPSession(ownerPage);
   await cdp.send("WebAuthn.enable");

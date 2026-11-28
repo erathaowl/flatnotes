@@ -280,3 +280,7 @@ The wiki sources live in [`wiki/`](wiki/Home.md), are version-controlled with th
 ## Contributing and license
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [LICENSE](LICENSE). This fork is based on [flatnotes](https://github.com/dullage/flatnotes). It uses [Whoosh](https://whoosh.readthedocs.io/) and [TOAST UI Editor](https://ui.toast.com/tui-editor).
+
+## Optional passkey authentication
+
+Enable `FLATNOTES_PASSKEY_ENABLED=true` with the exact external hostname in `FLATNOTES_PASSKEY_RP_ID` and HTTPS origin in `FLATNOTES_PASSKEY_ORIGIN`. Password and TOTP modes retain their existing login and recovery options. Register passkeys from Menu → Passkeys. See [Passkey Authentication](wiki/Passkey-Authentication.md).

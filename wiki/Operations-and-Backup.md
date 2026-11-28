@@ -189,3 +189,7 @@ Never post live credentials or TOTP enrollment secrets from logs.
 
 Relevant problems: [Troubleshooting](https://github.com/erathaowl/flatnotes/wiki/Troubleshooting).
 Implementation boundaries: [Security and Cryptography](https://github.com/erathaowl/flatnotes/wiki/Security-and-Cryptography).
+
+## Optional passkey database
+
+When enabled, preserve `.flatnotes-passkeys.db` under `FLATNOTES_PATH` using a SQLite-consistent backup. Do not copy only the main file during active WAL writes. Restoring old backups can restore revoked credentials or older signature counters; review passkeys after a restore. See [Passkey Authentication](Passkey-Authentication.md).

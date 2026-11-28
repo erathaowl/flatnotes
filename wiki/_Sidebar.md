@@ -3,6 +3,7 @@
 - [Home](https://github.com/erathaowl/flatnotes/wiki/Home)
 - [Docker and Releases](https://github.com/erathaowl/flatnotes/wiki/Docker-and-Releases)
 - [Environment Variables](https://github.com/erathaowl/flatnotes/wiki/Environment-Variables)
+- [Passkey Authentication](https://github.com/erathaowl/flatnotes/wiki/Passkey-Authentication)
 - [Notes and Editor](https://github.com/erathaowl/flatnotes/wiki/Notes-and-Editor)
 - [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes)
 - [Security and Cryptography](https://github.com/erathaowl/flatnotes/wiki/Security-and-Cryptography)

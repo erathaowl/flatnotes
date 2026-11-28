@@ -190,3 +190,7 @@ injection is a relevant threat even with CSP.
 
 See [Encrypted Notes](https://github.com/erathaowl/flatnotes/wiki/Encrypted-Notes), [Operations and Backup](https://github.com/erathaowl/flatnotes/wiki/Operations-and-Backup)
 and [API Reference](https://github.com/erathaowl/flatnotes/wiki/API-Reference).
+
+## Optional WebAuthn account authentication
+
+Passkey authentication verifies the configured origin, RP ID, one-time challenge, authenticator signature and mandatory user verification through py_webauthn. Credential public keys are persisted separately from encrypted notes. The existing JWT and password/TOTP recovery path remain in use. Registration and revocation require fresh account credentials; revocation does not invalidate existing JWTs. Passkeys do not decrypt protected notes. See [Passkey Authentication](Passkey-Authentication.md) for the threat model and configuration.

@@ -61,6 +61,14 @@ class AuthenticationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             auth.login(Login(username="owner", password="account-password"))
 
+    def test_token_issuance_preserves_existing_session_format(self):
+        auth = self.build_auth(AuthType.PASSWORD)
+        token = auth.issue_token()
+        self.assertEqual(token.token_type, "bearer")
+        self.assertIsNone(auth._validate_token(token.access_token))
+        with self.assertRaises(ValueError):
+            auth.verify_login(Login(username="owner", password="wrong"))
+
     def test_missing_token_is_rejected(self):
         auth = self.build_auth(AuthType.PASSWORD)
         with self.assertRaises(ValueError):

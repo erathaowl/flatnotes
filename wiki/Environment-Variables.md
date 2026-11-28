@@ -30,6 +30,12 @@ Published note metadata is stored independently in `.flatnotes-publications.db`,
 | `FLATNOTES_SESSION_EXPIRY_DAYS` | `30` | JWT session lifetime in days |
 | `FLATNOTES_TOTP_KEY` | required for TOTP | Secret used for time-based one-time codes |
 
+| `FLATNOTES_PASSKEY_ENABLED` | `false` | Enable WebAuthn sign-in with password or TOTP mode |
+| `FLATNOTES_PASSKEY_RP_ID` | required when enabled | Exact external origin hostname |
+| `FLATNOTES_PASSKEY_ORIGIN` | required when enabled | Exact external HTTPS origin without path or trailing slash |
+
+See [Passkey Authentication](Passkey-Authentication.md) for setup.
+
 ### Authentication modes
 
 - **`none`**: unrestricted anonymous reading and editing.

@@ -108,3 +108,7 @@ The authoritative Markdown source for these pages lives in
 [`wiki/` on master](https://github.com/erathaowl/flatnotes/tree/master/wiki).
 The [Publish Wiki workflow](https://github.com/erathaowl/flatnotes/actions/workflows/publish-wiki.yml)
 synchronizes the repository directory with this GitHub Wiki.
+
+## Optional passkey sign-in
+
+See [Passkey Authentication](Passkey-Authentication.md) for WebAuthn setup, enrollment, recovery and security.
