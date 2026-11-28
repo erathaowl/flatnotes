@@ -53,7 +53,7 @@ class LocalAuth(BaseAuth):
     def _verify_login(self, data: Login):
         # Check Username
         username_correct = secrets.compare_digest(
-            self.username.lower(), data.username.lower()
+            self.username.lower().encode(), data.username.lower().encode()
         )
 
         # Check Password & TOTP
@@ -62,7 +62,7 @@ class LocalAuth(BaseAuth):
             current_totp = self.totp.now()
             expected_password += current_totp
         password_correct = secrets.compare_digest(
-            expected_password, data.password
+            expected_password.encode(), data.password.encode()
         )
 
         # Raise error if incorrect

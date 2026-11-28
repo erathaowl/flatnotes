@@ -11,7 +11,10 @@ export FLATNOTES_PASSWORD=smoke-password
 export FLATNOTES_SECRET_KEY=smoke-test-only-signing-key
 export FLATNOTES_ENCRYPTION_ENABLED=true
 export FLATNOTES_SHARING_ENABLED=true
-export FLATNOTES_TEST_URL=http://127.0.0.1:18080
+export FLATNOTES_PASSKEY_ENABLED=true
+export FLATNOTES_PASSKEY_RP_ID=localhost
+export FLATNOTES_PASSKEY_ORIGIN=http://localhost:18080
+export FLATNOTES_TEST_URL=http://localhost:18080
 
 uv run --locked --no-dev python -m uvicorn flatnotes.main:app --host 127.0.0.1 --port 18080 > browser-server.log 2>&1 &
 server_pid=$!
