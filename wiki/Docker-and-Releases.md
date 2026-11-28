@@ -2,15 +2,15 @@
 
 ## Python wheel
 
-Download the `flatnotes-6.5.0-py3-none-any.whl` asset from the
-[GitHub Release](https://github.com/erathaowl/flatnotes/releases/tag/v6.5.0).
+Download the `flatnotes-6.6.0-py3-none-any.whl` asset from the
+[GitHub Release](https://github.com/erathaowl/flatnotes/releases/tag/v6.6.0).
 It includes the FastAPI backend and compiled Vue frontend. Installation requires
 Python 3.13, but neither Node.js nor Docker:
 
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
-pip install flatnotes-6.5.0-py3-none-any.whl
+pip install flatnotes-6.6.0-py3-none-any.whl
 export FLATNOTES_PATH="/var/lib/flatnotes"
 export FLATNOTES_AUTH_TYPE="password"
 export FLATNOTES_USERNAME="admin"
@@ -110,7 +110,7 @@ pushes upload disposable images only after the checks succeed.
 ```yaml
 services:
   flatnotes:
-    image: ghcr.io/erathaowl/flatnotes:v6.5.0
+    image: ghcr.io/erathaowl/flatnotes:v6.6.0
     container_name: flatnotes
     ports:
       - "8080:8080"
@@ -150,7 +150,7 @@ docker run -d --name flatnotes \
   -e FLATNOTES_SECRET_KEY="$FLATNOTES_SECRET_KEY" \
   -v "$(pwd)/data:/data" \
   --restart unless-stopped \
-  ghcr.io/erathaowl/flatnotes:v6.5.0
+  ghcr.io/erathaowl/flatnotes:v6.6.0
 ```
 
 ## CI/CD

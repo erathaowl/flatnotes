@@ -1,7 +1,7 @@
 # Security Model and Cryptography
 
 This document describes the implemented security boundary for protected
-notes in flatnotes 6.5.0. It is a technical design reference, not a formal
+notes in flatnotes 6.6.0. It is a technical design reference, not a formal
 third-party security audit.
 
 ## Trust boundary
